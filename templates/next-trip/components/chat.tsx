@@ -12,6 +12,20 @@ const MESSAGES_KEY = 'accord-trip-durable-messages';
 
 const SUGGESTIONS = ['Book my NYC trip: flight, hotel and car', 'What can my agent still spend?', 'Who sells hotels?'];
 
+/** The purchase this card is for: its purchaseRef once Accord has answered, else the one it will get. */
+function purchaseKey(part: { toolCallId: string; input?: unknown; output?: unknown }): string {
+  const out = part.output as { purchaseRef?: string; linkId?: string } | undefined;
+  const given = (part.input as { purchaseRef?: unknown } | undefined)?.purchaseRef;
+  const ref = out?.purchaseRef ?? out?.linkId ?? (typeof given === 'string' && given ? given : part.toolCallId);
+  return ref.startsWith('aisdk:') ? ref : `aisdk:${ref}`;
+}
+
+/** True when a later card in the same message is for the same purchase. */
+function supersededPurchase(parts: UIMessage['parts'], i: number): boolean {
+  const key = purchaseKey(parts[i] as never);
+  return parts.slice(i + 1).some((p) => isAccordPurchasePart(p) && purchaseKey(p) === key);
+}
+
 /** Plain text with https links made clickable (nothing else is rendered as markup). */
 function Linked({ text }: { text: string }) {
   const parts = text.split(/(https:\/\/[^\s)]+)/g);
@@ -49,9 +63,22 @@ function ToolNote({ part }: { part: { type: string; state: string } }) {
 /** Switches between light and dark. It shows what it switches to (a moon in light mode, a sun in dark mode). */
 function ThemeToggle() {
   const [dark, setDark] = useState(false);
+  // Follows the device's theme until the person picks one here (or the page says ?theme=light|dark).
+  const picked = useRef(false);
   useEffect(() => {
     const q = new URLSearchParams(location.search).get('theme');
-    setDark(q === 'dark' || (q !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
+    if (q === 'dark' || q === 'light') {
+      setDark(q === 'dark');
+      picked.current = true;
+      return;
+    }
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    setDark(media.matches);
+    const follow = (e: MediaQueryListEvent) => {
+      if (!picked.current) setDark(e.matches);
+    };
+    media.addEventListener('change', follow);
+    return () => media.removeEventListener('change', follow);
   }, []);
   useEffect(() => {
     const el = document.documentElement;
@@ -60,7 +87,10 @@ function ThemeToggle() {
   }, [dark]);
   const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
   return (
-    <button type="button" onClick={() => setDark(!dark)} aria-label={label} title={label} className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-foreground">
+    <button type="button" onClick={() => {
+        picked.current = true;
+        setDark(!dark);
+      }} aria-label={label} title={label} className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-foreground">
       {dark ? (
         <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <circle cx="12" cy="12" r="4" />
@@ -104,7 +134,7 @@ function DeclineSwitch() {
   );
 }
 
-function Shell({ flow, children }: { flow: Flow; children: ReactNode }) {
+function Shell({ flow, mode, children }: { flow: Flow; mode?: 'test' | 'live'; children: ReactNode }) {
   const tab = (f: Flow, href: string, label: string) => (
     <a href={href} aria-current={flow === f ? 'page' : undefined} className={`rounded-md px-2.5 py-1 text-sm ${flow === f ? 'bg-muted font-medium' : 'text-muted-foreground hover:text-foreground'}`}>
       {label}
@@ -115,7 +145,8 @@ function Shell({ flow, children }: { flow: Flow; children: ReactNode }) {
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background/90 py-3 backdrop-blur">
         <div className="flex items-center gap-2">
           <span className="text-base font-semibold">Trip booker</span>
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">Test mode</span>
+          {mode === 'test' && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">Test mode</span>}
+          {mode === 'live' && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-900 dark:bg-emerald-400/15 dark:text-emerald-200">Live</span>}
         </div>
         <nav className="flex items-center gap-1">
           {tab('chat', '/', 'Chat')}
@@ -185,15 +216,15 @@ export function Chat({ flow }: { flow: Flow }) {
   if (!status) return <Shell flow={flow}><p className="py-16 text-sm text-muted-foreground">Loading…</p></Shell>;
   if (status.problem) {
     return (
-      <Shell flow={flow}>
+      <Shell flow={flow} mode={status.mode}>
         <section role="alert" className="my-16 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-200">
-          <h1 className="mb-1 font-semibold">This app isn’t ready to run</h1>
+          <h1 className="mb-1 font-semibold">Not set up yet</h1>
           {status.problem}
         </section>
       </Shell>
     );
   }
-  if (status.locked && !status.unlocked) return <Shell flow={flow}><Unlock onDone={load} /></Shell>;
+  if (status.locked && !status.unlocked) return <Shell flow={flow} mode={status.mode}><Unlock onDone={load} /></Shell>;
   return <Conversation flow={flow} status={status} />;
 }
 
@@ -220,7 +251,7 @@ function Conversation({ flow, status }: { flow: Flow; status: Status }) {
       .then(setNames)
       .catch(() => undefined);
   }, []);
-  if (!ready) return <Shell flow={flow}><p className="py-16 text-sm text-muted-foreground">Loading…</p></Shell>;
+  if (!ready) return <Shell flow={flow} mode={status.mode}><p className="py-16 text-sm text-muted-foreground">Loading…</p></Shell>;
   return <ChatBody flow={flow} status={status} activeRun={activeRun} saved={saved} names={names} />;
 }
 
@@ -310,7 +341,7 @@ function ChatBody({ flow, status, activeRun, saved, names }: { flow: Flow; statu
   };
 
   return (
-    <Shell flow={flow}>
+    <Shell flow={flow} mode={status.mode}>
       {status.mode === 'test' && !status.locked && (
         <p role="note" className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100">
           Anyone with this app’s link can use it to spend up to this agent key’s limits (test money). Set ACCESS_PASSWORD to lock it.
@@ -338,6 +369,8 @@ function ChatBody({ flow, status, activeRun, saved, names }: { flow: Flow; statu
         {messages.map((m) => (
           <div key={m.id} className={`flex flex-col gap-3 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
             {m.parts.map((part, i) => {
+              // A replayed durable run (after a restart) can show the same purchase twice: keep only its latest card.
+              if (isAccordPurchasePart(part) && supersededPurchase(m.parts, i)) return null;
               if (part.type === 'text') {
                 return m.role === 'user' ? (
                   <p key={i} className="max-w-[85%] rounded-2xl bg-primary px-3.5 py-2 text-sm text-primary-foreground">
@@ -385,7 +418,7 @@ function ChatBody({ flow, status, activeRun, saved, names }: { flow: Flow; statu
           </button>
         </form>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <DeclineSwitch />
+          {status.mode === 'test' ? <DeclineSwitch /> : <span />}
           <span className="text-xs text-muted-foreground">
             Limits are enforced by{' '}
             <a href="https://useaccord.ai" target="_blank" rel="noreferrer" className="underline underline-offset-4">

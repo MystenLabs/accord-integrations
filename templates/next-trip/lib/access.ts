@@ -1,24 +1,36 @@
 // Who may use this app. A deployed app is public: anyone with its link can chat, and so spend up to the agent key's
 // limits. So:
 // - Test mode (test money): the app runs open, and says so on every page. Set ACCESS_PASSWORD to lock it.
-// - Live (real money): the app refuses to run until ACCESS_PASSWORD is set (12 characters or more).
-// The password unlocks a browser with an httpOnly cookie. Put Vercel Deployment Protection in front as well if you
-// can; and for Live, set an approval line in Accord so real approval happens in your dashboard, not in this chat.
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+// - Live (real money): nothing that can spend runs until ACCESS_PASSWORD is set (12 characters or more); visitors see
+//   "this app isn't set up yet" and the reason is in the server log.
+// The password unlocks a browser with an httpOnly cookie that expires on the server too. Put Vercel Deployment
+// Protection (or Vercel Firewall rate limits) in front as well if you can; and for Live, set an approval line in Accord
+// so real approval happens in your dashboard, not in this chat.
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { Accord, MAINNET_URL } from '@getaccord/sdk';
 
 export const ACCESS_COOKIE = 'accord_access';
 const MIN_LIVE_PASSWORD = 12;
+/** How long an unlocked browser stays unlocked (checked on the server, not only by the browser). */
+export const ACCESS_TTL_SECONDS = 30 * 24 * 3600;
 
-/** "live" when the agent key's service is Accord Live (real money), else "test". */
+/**
+ * "live" when the agent key's service is Accord Live (real money): ACCORD_NETWORK=mainnet, or the service is Live's
+ * host however it's written (case, port, trailing slash). Either one is enough.
+ */
 export function serviceMode(): 'live' | 'test' {
-  return new Accord().url.replace(/\/+$/, '') === MAINNET_URL ? 'live' : 'test';
+  if ((process.env.ACCORD_NETWORK ?? '').trim().toLowerCase() === 'mainnet') return 'live';
+  try {
+    return new URL(new Accord().url).hostname.toLowerCase() === new URL(MAINNET_URL).hostname ? 'live' : 'test';
+  } catch {
+    return 'live'; // Can't tell: treat as Live (fail closed).
+  }
 }
 
 const password = () => process.env.ACCESS_PASSWORD?.trim() ?? '';
 export const guardOn = () => password().length > 0;
 
-/** Why this app must not run as configured, or undefined. */
+/** Why this app must not spend as configured (for the server log), or undefined. */
 export function misconfigured(): string | undefined {
   if (serviceMode() !== 'live') return undefined;
   if (!guardOn()) return 'This app is set up for Accord Live (real money) but has no access password, so anyone with its link could spend from the account. Set ACCESS_PASSWORD (12 characters or more) and redeploy.';
@@ -26,34 +38,102 @@ export function misconfigured(): string | undefined {
   return undefined;
 }
 
-/** The cookie value that proves a browser entered the password. Changes when the password changes. */
-const token = () => createHmac('sha256', password()).update('accord-template-access-v1').digest('hex');
+/** What a visitor sees when the app isn't set up: no configuration details. */
+export const NOT_SET_UP = "This app isn't set up yet. Its owner needs to finish setting it up before it can be used.";
 
-const same = (a: string, b: string) => {
-  const x = createHash('sha256').update(a).digest();
-  const y = createHash('sha256').update(b).digest();
-  return timingSafeEqual(x, y);
-};
-
-export function passwordMatches(given: unknown): boolean {
-  return guardOn() && typeof given === 'string' && same(given, password());
+let logged = false;
+/** Says once in the server log why the app refuses to spend. */
+export function logProblem() {
+  const p = misconfigured();
+  if (p && !logged) {
+    logged = true;
+    console.error(`[accord] ${p}`);
+  }
+  return p;
 }
 
-export function cookieValue(): string {
-  return token();
+// --- The cookie: "<expiry>.<mac>", the MAC keyed with a secret, never the password itself ---
+
+let derived: { pw: string; key: Buffer } | undefined;
+/**
+ * The cookie key: ACCESS_SECRET (random, 32+ characters: `openssl rand -hex 32`), else one derived from the password
+ * with scrypt, so a leaked cookie can't be used to guess the password quickly. Changing either logs everyone out.
+ */
+function cookieKey(): Buffer {
+  const secret = process.env.ACCESS_SECRET?.trim();
+  if (secret && secret.length >= 32) return createHmac('sha256', secret).update(`accord-template-access-v2|${password()}`).digest();
+  if (derived?.pw !== password()) derived = { pw: password(), key: scryptSync(password(), 'accord-template-access-v2', 32, { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }) };
+  return derived.key;
+}
+
+const mac = (expires: number) => createHmac('sha256', cookieKey()).update(`unlock|${expires}`).digest('base64url');
+
+export function cookieValue(now = Date.now()): string {
+  const expires = Math.floor(now / 1000) + ACCESS_TTL_SECONDS;
+  return `${expires}.${mac(expires)}`;
+}
+
+function cookieOk(value: string, now = Date.now()): boolean {
+  const m = /^(\d{10,12})\.([A-Za-z0-9_-]{43})$/.exec(value);
+  if (!m) return false;
+  const expires = Number(m[1]);
+  if (expires * 1000 < now || expires * 1000 > now + (ACCESS_TTL_SECONDS + 60) * 1000) return false;
+  const want = Buffer.from(mac(expires));
+  const got = Buffer.from(m[2]);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+/** The password check: a timing-safe compare of fixed-length digests, keyed so they can't be precomputed. */
+const pepper = randomBytes(32);
+export function passwordMatches(given: unknown): boolean {
+  if (!guardOn() || typeof given !== 'string') return false;
+  const a = createHmac('sha256', pepper).update(given).digest();
+  const b = createHmac('sha256', pepper).update(password()).digest();
+  return timingSafeEqual(a, b);
+}
+
+// --- Attempt limits (per server instance; add Vercel Firewall rate limits for more) ---
+
+const WINDOW_MS = 15 * 60_000;
+const PER_CLIENT = 10;
+const OVERALL = 100;
+const failures = new Map<string, { n: number; since: number }>();
+let overall = { n: 0, since: Date.now() };
+
+/** The visitor's address as the platform reports it (Vercel sets x-forwarded-for). */
+export function clientOf(req: Request): string {
+  return req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+}
+
+/** Seconds to wait before trying again, or 0. */
+export function tooManyAttempts(client: string, now = Date.now()): number {
+  if (now - overall.since > WINDOW_MS) overall = { n: 0, since: now };
+  const f = failures.get(client);
+  if (f && now - f.since > WINDOW_MS) failures.delete(client);
+  const mine = failures.get(client);
+  const wait = (since: number) => Math.ceil((since + WINDOW_MS - now) / 1000);
+  if (mine && mine.n >= PER_CLIENT) return wait(mine.since);
+  if (overall.n >= OVERALL) return wait(overall.since);
+  return 0;
+}
+
+export function recordFailure(client: string, now = Date.now()) {
+  const f = failures.get(client);
+  failures.set(client, f && now - f.since <= WINDOW_MS ? { n: f.n + 1, since: f.since } : { n: 1, since: now });
+  overall.n++;
+  if (failures.size > 10_000) failures.clear(); // Bounded memory.
 }
 
 export function hasAccess(req: Request): boolean {
   if (!guardOn()) return true;
   const cookie = req.headers.get('cookie') ?? '';
   const got = cookie.split(/;\s*/).find((c) => c.startsWith(`${ACCESS_COOKIE}=`))?.slice(ACCESS_COOKIE.length + 1) ?? '';
-  return same(got, token());
+  return cookieOk(got);
 }
 
 /** For each route that can spend: a response to send instead of running, or undefined to go on. */
 export function guard(req: Request): Response | undefined {
-  const bad = misconfigured();
-  if (bad) return Response.json({ error: 'live_without_guard', message: bad }, { status: 503 });
+  if (logProblem()) return Response.json({ error: 'not_set_up', message: NOT_SET_UP }, { status: 503 });
   if (!hasAccess(req)) return Response.json({ error: 'locked', message: 'This app is locked. Enter its access password.' }, { status: 401 });
   return undefined;
 }

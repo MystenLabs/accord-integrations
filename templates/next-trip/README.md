@@ -41,7 +41,9 @@ No model key? The app uses a scripted demo model, so you can try Accord right aw
 **Anyone who can open the app's link can chat with its agent, and so spend up to the agent key's limits.** The in-chat **Approve** is clicked by whoever is chatting: it's a convenience, not a control. What controls spending is the key's limits in Accord.
 
 - **Test mode** (test money): the app runs open and says so at the top of every page. Set `ACCESS_PASSWORD` to lock it.
-- **Live** (real money): the app **refuses to start** until `ACCESS_PASSWORD` is set (12 characters or more). Visitors then unlock it once per browser.
+- **Live** (real money, `ACCORD_NETWORK=mainnet` or Accord Live's address): nothing that can spend runs until `ACCESS_PASSWORD` is set (12 characters or more). Until then visitors see "This app isn't set up yet" and the reason is in your server log. Then visitors unlock it once per browser (for 30 days).
+- Also set `ACCESS_SECRET` (`openssl rand -hex 32`): it signs the unlock cookie, so a copied cookie can't be used to guess the password. Without it the key is derived from the password (slowly, with scrypt). Changing either one signs everyone out.
+- Wrong passwords are limited per visitor and overall, per server instance. For a public deployment add a [Vercel Firewall](https://vercel.com/docs/vercel-firewall) rate limit on `/api/unlock` as well.
 - Also turn on [Vercel Deployment Protection](https://vercel.com/docs/deployment-protection) for previews and production if you can.
 
 ### Using it on Live
@@ -77,8 +79,8 @@ Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it *
 | `components/chat.tsx` | `useChat`, `PurchaseCard` for purchases, approvals in the chat. |
 | `workflows/procure.ts` | Flow C: the `WorkflowAgent`. `buyTogether` runs at workflow level so it can `sleep()` while waiting for approval. |
 | `workflows/steps.ts` | Each Accord call as a `'use step'` function. The tool call's ID is the purchase's `purchaseRef`, the same on every retry, so a retried step gets the same purchase back. |
-| `instrumentation.ts` | Refuses to start on Live without `ACCESS_PASSWORD`; starts the workflow runtime, so a run a stopped server left mid-way carries on. |
-| `lib/access.ts` | The access password: every route that can spend checks it (`/api/chat`, `/api/durable`, its reconnect, `/api/test-mode`). |
+| `instrumentation.ts` | On Live without a proper `ACCESS_PASSWORD`, says why in the server log and starts nothing that can spend; otherwise starts the workflow runtime, so a run a stopped server left mid-way carries on. |
+| `lib/access.ts` | The access password: every route that can spend checks it (`/api/chat`, `/api/durable`, its reconnect, `/api/test-mode`, `/api/sellers`). Unlocking sets a cookie that expires after 30 days, also on the server; wrong guesses are limited per visitor and overall. |
 | `lib/scripted-model.ts` | The demo model used when there's no AI Gateway key. |
 
 ## Settings
@@ -87,6 +89,7 @@ Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it *
 | --- | --- | --- |
 | `ACCORD_AGENT_KEY` | required | Server only. |
 | `ACCESS_PASSWORD` | | Locks the app: visitors enter it once per browser. Required (12+ characters) on Live. |
+| `ACCESS_SECRET` | | 32+ random characters that sign the unlock cookie (`openssl rand -hex 32`). Recommended with `ACCESS_PASSWORD`. |
 | `ACCORD_NETWORK` | test | `mainnet` for Live (real money). |
 | `AI_GATEWAY_API_KEY` | | A real model locally. On Vercel it isn't needed. |
 | `MODEL` | `anthropic/claude-sonnet-5.5` | Any AI Gateway model, or `scripted`. |
