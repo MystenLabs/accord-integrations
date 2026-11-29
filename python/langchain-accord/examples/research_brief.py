@@ -10,6 +10,7 @@ the rest. If the brief can't be completed, everything is called off and the held
     python research_brief.py                         # scout and marketpulse are paid
     python research_brief.py --fail marketpulse      # marketpulse declines: quantfeed is paid instead
     python research_brief.py --sign-off              # a key that needs sign-off: the graph pauses until a person approves
+    python research_brief.py --approve               # if it pauses for sign-off, approve as the key's owner (~/.accord)
 
 The evaluator is plain code unless ACCORD_EVAL_MODEL names a chat model (e.g. "anthropic:claude-sonnet-5-5", with
 `pip install langchain langchain-anthropic`): then it is a separate model call with no tools and structured output.
@@ -34,6 +35,9 @@ from langgraph.types import Command
 
 from langchain_accord import USER_AGENT
 from langchain_accord.langgraph import purchase_ref_for, seller_content_note, sign_off_or_interrupt
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _owner import approve, owner_token  # noqa: E402  (the person's side: approving, outside the graph)
 
 accord = Accord(user_agent=USER_AGENT)
 
@@ -147,16 +151,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--fail", help="make this demo seller decline (test mode)")
     p.add_argument("--sign-off", action="store_true", help="use a fresh test key that needs a person's sign-off above $100")
+    p.add_argument("--approve", action="store_true", help="when the graph pauses for sign-off, approve as the key's owner (test mode)")
     p.add_argument("--thread", default=None, help="thread_id (default: a new one)")
     args = p.parse_args(argv)
 
-    owner_token = None
+    token = None
     if args.sign_off:
         # The person's side, outside the graph: a fresh test key whose purchases over $100 need sign-off. Its owner
         # token stays in this runner (the person), never in graph state or anything the agent sees.
         k = accord.test.new_agent_key(name="brief-sign-off", approval_above=100_00)
         os.environ["ACCORD_AGENT_KEY"] = k["key"]  # the agent's key, read by the SDK like ./.env
-        owner_token = k["owner_token"]
+        token = k["owner_token"]
         print(f"Using a fresh test key {k['id'][:10]}… that needs sign-off above $100.")
     if args.fail:
         accord.test.fail_seller(args.fail, True)
@@ -165,15 +170,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     config = {"configurable": {"thread_id": args.thread or f"brief-{uuid.uuid4().hex[:8]}"}}
     try:
         out = graph.invoke({"topic": "agent payments"}, config, durability="sync")
+        if token is None and args.approve:
+            token = owner_token()
         while "__interrupt__" in out:
-            payload = out["__interrupt__"][0].value
-            print(f"[paused]    {payload['message']} Approve at {payload['approve_at']}.")
-            if owner_token is None:
-                input("            Approve it there, then press Enter to resume… ")
-            else:
-                for pid in payload["purchase_ids"]:  # the person approves (outside the graph)
-                    accord.test.approve(pid, owner_token)
-                print("[person]    approved.")
+            if not approve(accord, out["__interrupt__"][0].value, token):  # the person, outside the graph
+                return 2
             out = graph.invoke(Command(resume=True), config, durability="sync")
         return 0 if out.get("result", {}).get("status") == "paid" else 1
     except AccordError as e:

@@ -72,13 +72,13 @@ from langchain_accord.langgraph import purchase_ref_for, run_with_sign_off, sign
   `awaiting_approval` error, or a linked purchase's `status()` with a member waiting). The interrupt payload is
   `{"kind": "accord_sign_off", "message", "approve_at", "purchase_ids"}`: never a key or token. The person approves
   outside the graph (the dashboard at app.test.useaccord.ai); resume with `Command(resume=True)`.
-- **`run_with_sign_off(step)`** runs a step, pausing for sign-off and trying again after each resume.
+- **`run_with_sign_off(step, purchase=intent)`** runs a step, pausing for sign-off and trying again after each resume.
 - **`seller_content_note()`** is the line to put in your system prompt and your evaluator's prompt.
 
 ```python
 def buy(state, config):
     intent = accord.intent(budget=230_00, purchase_ref=purchase_ref_for(config, "buy"))
-    run_with_sign_off(lambda: intent.hold("scout", 200_00, type="deliver", ref="Research brief"))
+    run_with_sign_off(lambda: intent.hold("scout", 200_00, type="deliver", ref="Research brief"), purchase=intent)
     return {"intent_id": intent.id}             # an ID in graph state, never the key
 ```
 
@@ -90,6 +90,9 @@ python examples/research_brief.py --fail marketpulse   # marketpulse declines: q
 python examples/research_brief.py --sign-off           # the graph pauses until a person approves
 python examples/crash_resume.py --demo                 # flow C: crash twice, resume, paid once
 ```
+
+If a run goes past the key's sign-off threshold, the graph pauses for a person's approval. Add `--approve` to approve
+as the key's owner (the owner token `init` saved in `~/.accord`, read by the example's runner, never by the graph).
 
 `research_brief.py` uses a plain-code evaluator unless `ACCORD_EVAL_MODEL` names a chat model (for example
 `anthropic:claude-sonnet-5-5`, with `pip install langchain langchain-anthropic`). Then the evaluator is its own model

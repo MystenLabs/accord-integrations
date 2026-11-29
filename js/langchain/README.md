@@ -44,7 +44,7 @@ import { purchaseRefFor, runWithSignOff, signOffOrInterrupt } from '@getaccord/l
 
 async function buy(state, config) {
   const intent = await accord.intent({ budget: 230_00, purchaseRef: purchaseRefFor(config, 'buy') });
-  await runWithSignOff(() => intent.hold('scout', { amount: 200_00, type: 'deliver', ref: 'Research brief' }));
+  await runWithSignOff(() => intent.hold('scout', { amount: 200_00, type: 'deliver', ref: 'Research brief' }), intent);
   return { intentId: intent.id };                         // an ID in graph state, never the key
 }
 ```
@@ -53,7 +53,7 @@ async function buy(state, config) {
 - `signOffOrInterrupt(err)`: pauses the graph when Accord says a purchase needs a person's sign-off. The payload is
   `{ kind: 'accord_sign_off', message, approveAt, purchaseIds }`, never a key or token. The person approves outside
   the graph; resume with `new Command({ resume: true })`.
-- `runWithSignOff(step)`: runs a step, pausing for sign-off and trying again after each resume.
+- `runWithSignOff(step, intent)`: runs a step, pausing for sign-off and trying again after each resume.
 
 `examples/quickstart.ts` drives every tool on test mode the way a model would. The Python package
 (`langchain-accord`) has the full LangGraph examples: a research brief with an evaluator, and crash-and-resume.

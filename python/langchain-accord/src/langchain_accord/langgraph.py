@@ -9,7 +9,7 @@ purchase, so a rerun finds what the first run opened and pays nothing twice.
     def buy(state, config):
         ref = purchase_ref_for(config, "buy")             # "<thread_id>:buy": the same on every rerun
         intent = accord.intent(budget=230_00, purchase_ref=ref)
-        run_with_sign_off(lambda: intent.hold("scout", 200_00, type="deliver", ref="Research brief"))
+        run_with_sign_off(lambda: intent.hold("scout", 200_00, type="deliver", ref="Research brief"), purchase=intent)
         return {"intent_id": intent.id}                   # an ID, never the key
 
 Keep the agent key and any owner token out of graph state, ``interrupt()`` payloads and traces: the Accord SDK reads
@@ -70,11 +70,12 @@ def _approve_at() -> str:
     return dashboard_for(service_url())
 
 
-def sign_off_or_interrupt(err: Any) -> Any:
+def sign_off_or_interrupt(err: Any, purchase: Any = None) -> Any:
     """Pauses the graph for a person's sign-off when Accord says a purchase needs it; otherwise lets the error through.
 
     ``err``: an AccordError (``awaiting_approval`` interrupts; any other error is raised again), or a linked
-    purchase's ``status()`` (interrupts if any member waits for approval; otherwise returns None).
+    purchase's ``status()`` (interrupts if any member waits for approval; otherwise returns None). ``purchase``: the
+    purchase (an Intent, or its ID) the error is about, named in the payload when the error doesn't name one.
 
     The interrupt payload says what waits and where the key's owner approves it: ``{"kind": "accord_sign_off",
     "message", "approve_at", "purchase_ids"}``. Never a key or token. The approval itself happens outside the graph
@@ -103,7 +104,7 @@ def sign_off_or_interrupt(err: Any) -> Any:
             "kind": "accord_sign_off",
             "message": clean(detail),
             "approve_at": _approve_at(),
-            "purchase_ids": [err.intent_id] if err.intent_id else [],
+            "purchase_ids": [p for p in [err.intent_id or _id_of(purchase)] if p],
         }
     elif isinstance(err, BaseException):
         raise err
@@ -117,17 +118,25 @@ def sign_off_or_interrupt(err: Any) -> Any:
     return answer
 
 
-def run_with_sign_off(step: Callable[[], T]) -> T:
+def _id_of(purchase: Any) -> Optional[str]:
+    if purchase is None:
+        return None
+    pid = purchase if isinstance(purchase, str) else getattr(purchase, "id", None)
+    return str(pid) if pid else None
+
+
+def run_with_sign_off(step: Callable[[], T], purchase: Any = None) -> T:
     """Runs ``step``; while Accord says it needs a person's sign-off, pauses the graph (sign_off_or_interrupt) and
     tries again after the graph is resumed. ``step`` runs again on every resume, so it must be safe to repeat: use a
-    purchase_ref (holds placed again are matched to the ones placed, never paid twice)."""
+    purchase_ref (holds placed again are matched to the ones placed, never paid twice). ``purchase``: the purchase
+    the step is about (an Intent), so the pause names it for the person who approves."""
     while True:
         try:
             return step()
         except AccordError as e:
             if e.code != "awaiting_approval":
                 raise
-            sign_off_or_interrupt(e)
+            sign_off_or_interrupt(e, purchase)
 
 
 def seller_content_note() -> str:

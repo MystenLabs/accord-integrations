@@ -102,3 +102,15 @@ def test_a_linked_purchase_waiting_for_sign_off_interrupts():
     out = g.invoke({}, {"configurable": {"thread_id": "t3"}})
     p = out["__interrupt__"][0].value
     assert p["purchase_ids"] == ["0x1"] and p["message"].startswith("scout in linked purchase lnk_1 needs a person's sign-off.")
+
+
+def test_the_pause_names_the_purchase_when_the_error_does_not():
+    class Intent:
+        id = "0x" + "cd" * 32
+
+    def step(s):
+        run_with_sign_off(lambda: (_ for _ in ()).throw(AccordError("awaiting_approval", "Needs sign-off.")), purchase=Intent())
+        return {"done": True}
+
+    out = graph(step).invoke({}, {"configurable": {"thread_id": "t4"}})
+    assert out["__interrupt__"][0].value["purchase_ids"] == ["0x" + "cd" * 32]

@@ -8,7 +8,7 @@
 //
 //   async function buy(state, config) {
 //     const intent = await accord.intent({ budget: 230_00, purchaseRef: purchaseRefFor(config, 'buy') });
-//     await runWithSignOff(() => intent.hold('scout', { amount: 200_00, type: 'deliver', ref: 'Research brief' }));
+//     await runWithSignOff(() => intent.hold('scout', { amount: 200_00, type: 'deliver', ref: 'Research brief' }), intent);
 //     return { intentId: intent.id };                  // an ID in graph state, never the key
 //   }
 //
@@ -61,7 +61,7 @@ const declined = (a: unknown) =>
  * graph (the dashboard, or accord.test.approve with a test key's owner token), so the agent can't give it to itself.
  * Resume with new Command({ resume: true }); false / "no" / { approved: false } throws SignOffDeclined.
  */
-export function signOffOrInterrupt(err: unknown): unknown {
+export function signOffOrInterrupt(err: unknown, purchase?: { id?: string } | string): unknown {
   let payload: SignOffPayload;
   const status = err as LinkStatus;
   if (status && typeof status === 'object' && Array.isArray((status as LinkStatus).members) && !(err instanceof Error)) {
@@ -78,7 +78,7 @@ export function signOffOrInterrupt(err: unknown): unknown {
       kind: 'accord_sign_off',
       message: clean(String(err.message).replace(/^\w+: /, '').split(' Place holds again')[0]),
       approveAt: approveAt(),
-      purchaseIds: err.intentId ? [err.intentId] : [],
+      purchaseIds: [err.intentId ?? (typeof purchase === 'string' ? purchase : purchase?.id)].filter((x): x is string => !!x),
     };
   } else {
     throw err;
@@ -90,15 +90,16 @@ export function signOffOrInterrupt(err: unknown): unknown {
 
 /**
  * Runs `step`; while Accord says it needs a person's sign-off, pauses the graph and tries again after each resume.
- * `step` runs again on every resume, so it must be safe to repeat: use a purchaseRef.
+ * `step` runs again on every resume, so it must be safe to repeat: use a purchaseRef. `purchase`: the purchase the
+ * step is about (an Intent), so the pause names it when the error doesn't.
  */
-export async function runWithSignOff<T>(step: () => Promise<T>): Promise<T> {
+export async function runWithSignOff<T>(step: () => Promise<T>, purchase?: { id?: string } | string): Promise<T> {
   for (;;) {
     try {
       return await step();
     } catch (e) {
       if ((e as AccordError)?.code !== 'awaiting_approval') throw e;
-      signOffOrInterrupt(e);
+      signOffOrInterrupt(e, purchase);
     }
   }
 }
