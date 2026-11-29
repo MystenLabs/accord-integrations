@@ -484,7 +484,7 @@ class SettleLinkedPurchase(AccordTool):
         reason = str(r.get("reason") or "nobody was paid")
         if reason.startswith("condition_impossible: "):
             reason = reason[len("condition_impossible: ") :]
-        return f"Called off: {reason} Held money goes back to the owner."
+        return f"Called off: {reason.rstrip('. ')}. Held money goes back to the owner."
 
 
 # --- x402 sellers: web resources that ask for payment (HTTP 402). Opt-in: AccordToolkit(x402=True). ---

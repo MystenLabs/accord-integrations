@@ -111,7 +111,7 @@ _RULES: Dict[str, str] = {
         "Refused before confirming: the payment service's transaction didn't match what you asked for. Nothing was confirmed "
         "or paid; money already held stays held until the purchase is cancelled or expires."
     ),
-    "intent_mismatch": "The step ran, but the payment service named a different purchase from the one on chain. Check the purchase before going on.",
+    "intent_mismatch": "The step ran, but the payment service named a different purchase from the one recorded. Check the purchase before going on.",
     "bad_condition": "Not started: that condition or member list is not valid. Nothing was held or paid.",
     "condition_unmet": (
         "Not settled: the condition is not decided yet. Nothing was paid; wait, check delivered work, or call everything off "

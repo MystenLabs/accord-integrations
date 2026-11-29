@@ -1,0 +1,57 @@
+# Publishes @getaccord/langchain to npm with trusted publishing (OIDC): no npm token is stored anywhere. npm adds
+# provenance by itself once this repository is public.
+#
+# To release: set the version in js/langchain/package.json and VERSION in js/langchain/src/index.ts, commit, then
+# push a tag with the same version:
+#   git tag langchain-js-v0.1.0 && git push origin main langchain-js-v0.1.0
+#
+# One-time setup: npm trusted publishing works only for a package that already exists, so the first version is
+# published by hand by a member of the @getaccord scope (npm login, then npm publish --access public in js/langchain).
+# Then on npmjs.com, @getaccord/langchain → Settings → Trusted publishing → GitHub Actions: organization or user
+# "MystenLabs", repository "accord-integrations", workflow "release-langchain-js.yml", environment "npm".
+# package.json's repository.url must stay git+https://github.com/MystenLabs/accord-integrations.git (npm checks it).
+name: Release @getaccord/langchain
+
+on:
+  push:
+    tags: ['langchain-js-v*']
+
+permissions:
+  contents: read
+  id-token: write # lets npm verify this run came from this repo and workflow
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    defaults:
+      run:
+        working-directory: js/langchain
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm with trusted publishing (11.5.1+)
+        run: npm install -g npm@^11.15.0 && npm --version
+      - name: The tag's version is the package's version
+        run: |
+          tag="${GITHUB_REF_NAME#langchain-js-v}"
+          pkg=$(node -p "require('./package.json').version")
+          src=$(sed -n "s/^export const VERSION = '\(.*\)';/\1/p" src/index.ts)
+          echo "tag $tag, package.json $pkg, VERSION $src"
+          [ "$tag" = "$pkg" ] && [ "$tag" = "$src" ] || { echo "Version mismatch: tag $tag, package.json $pkg, VERSION $src"; exit 1; }
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish (skipped if this version is already on npm)
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "@getaccord/langchain@$v" version >/dev/null 2>&1; then
+            echo "@getaccord/langchain@$v is already on npm, skipping"
+          else
+            npm publish --access public # trusted publishing adds provenance itself (public repositories only)
+            echo "::notice title=Published @getaccord/langchain@$v::Live on npm."
+          fi

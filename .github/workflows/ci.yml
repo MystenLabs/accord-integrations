@@ -1,7 +1,8 @@
 name: ci
-# Manual for now: both packages need the Accord SDK release after 0.10.1 (getaccord, @getaccord/sdk, @getaccord/mcp
-# with ./tools). Add push and pull_request triggers once it is published.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -32,9 +33,9 @@ jobs:
         with:
           node-version: 24
       - run: npm install
+      - run: npm run build
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
 
   js-ai-sdk:
     runs-on: ubuntu-latest
