@@ -53,7 +53,7 @@ export function agentKey(env: Record<string, string | undefined> = process.env):
   if (!key) {
     throw new AccordError(
       'no_agent_key',
-      'Set ACCORD_AGENT_KEY on the server (on Vercel, a Sensitive environment variable). Get one with a pairing code from your Accord dashboard (Agents → Connect an agent): npx @getaccord/cli init --code <your code>.',
+      'Set ACCORD_AGENT_KEY on the server (on Vercel, a Sensitive environment variable). Get one with a pairing code from your Accord dashboard (Agents → Connect an agent): npx @getaccord/cli@latest init --code <your code>, then add the key in Agents.',
     );
   }
   return key;

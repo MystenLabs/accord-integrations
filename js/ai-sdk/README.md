@@ -12,10 +12,10 @@ It runs in test mode today, with test money.
 
 ```bash
 npm install @getaccord/ai-sdk ai zod
-npx @getaccord/cli init --code K7RM-Q2XP   # your pairing code: dashboard → Agents → Connect an agent
+npx @getaccord/cli@latest init --code <your code>   # your pairing code, like K7RM-Q2XP: dashboard → Agents → Connect an agent
 ```
 
-The owner makes the one-time pairing code in the Accord dashboard (it works once, for 15 minutes or 24 hours); `init` makes the agent key on your machine and connects it to that account, and the owner sets its limits there. (`init --owner <account>` works only for an account that has turned on requests without a pairing code in Settings.)
+The owner makes the one-time pairing code in the Accord dashboard (it works once, for 15 minutes or 24 hours); `init` makes the agent key on your machine and asks to join that account. In Agents, the owner checks the key ID and clicks **Add this key**, choosing its limits. (`init --owner <account>` works only for an account that has turned on requests without a pairing code in Settings.)
 
 Put the key in `ACCORD_AGENT_KEY` on the server only. Never prefix it with `NEXT_PUBLIC_`.
 
