@@ -46,6 +46,7 @@ test('buyTogether streams holding → held → paid, all sellers in one step, wi
   assert.deepEqual(seen.map((s) => s.state), ['holding', 'held', 'paid']);
   const last = seen.at(-1)!;
   assert.equal(last.purchaseRef, 'aisdk:call_1');
+  assert.equal(last.items[0].name, 'SkyFare');
   assert.equal(last.paid, '$1,145.00');
   assert.deepEqual(last.items.map((i) => [i.seller, i.state, i.note]), [
     ['skyfare', 'paid', 'SFO to JFK, Dec 18'],

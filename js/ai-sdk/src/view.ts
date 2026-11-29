@@ -20,6 +20,8 @@ export type PurchaseState =
 
 export type ItemView = {
   seller: string;
+  /** The seller's own name for people ("SkyFare"), when Accord has sent it. */
+  name?: string;
   /** "$640.00" */
   amount: string;
   amountMicros: string;

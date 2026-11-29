@@ -1,7 +1,7 @@
 // A stand-in for the Accord client: enough of its surface for the tools, with no network. Records what was asked.
 import { AccordError, type Accord } from '@getaccord/sdk';
 
-type Hold = { index: number; seller: string; amount: number; amountMicros: string; type: 'reserve' | 'deliver'; state: string; result?: string };
+type Hold = { index: number; seller: string; sellerName?: string; amount: number; amountMicros: string; type: 'reserve' | 'deliver'; state: string; result?: string };
 type Purchase = { id: string; ref?: string; mode: 'all' | 'each'; status: string; holds: Hold[]; paidMicros: bigint };
 
 export type FakeOptions = {
@@ -69,6 +69,7 @@ export function fakeAccord(o: FakeOptions = {}) {
         p.holds.push({
           index,
           seller: b.seller,
+          sellerName: b.seller === 'skyfare' ? 'SkyFare' : undefined,
           amount: Number(BigInt(b.opts.amountMicros) / 10_000n),
           amountMicros: String(b.opts.amountMicros),
           type: deliver ? 'deliver' : 'reserve',

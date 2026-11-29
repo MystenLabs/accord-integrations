@@ -127,8 +127,9 @@ export function explain(e: unknown): { code: string; reason: string; message: st
 // --- Views ---
 
 function itemsOf(state: IntentState, member?: string): ItemView[] {
-  return state.holds.map((h: HoldInfo & { ref?: string }) => ({
+  return state.holds.map((h: HoldInfo & { ref?: string; sellerName?: string }) => ({
     seller: h.seller,
+    ...(h.sellerName ? { name: oneLine(h.sellerName) } : {}),
     amount: dollars(microsOf(h.amount, h.amountMicros)),
     amountMicros: microsOf(h.amount, h.amountMicros).toString(),
     ...(h.ref ? { note: oneLine(h.ref) } : {}),

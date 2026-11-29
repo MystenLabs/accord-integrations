@@ -123,7 +123,7 @@ function Items({ items }: { items: ItemView[] }) {
           <li key={`${i.member ?? ''}-${i.hold ?? n}-${i.seller}`} className="px-4 py-2.5">
             <div className="flex items-center justify-between gap-3 text-sm">
               <div className="min-w-0">
-                <span className="font-medium">{i.seller}</span>
+                <span className="font-medium">{i.name ?? i.seller}</span>
                 {members.length > 0 && i.member && i.member !== i.seller && <span className="text-muted-foreground"> · {i.member}</span>}
                 {i.note && <span className="block truncate text-xs text-muted-foreground">{i.note}</span>}
               </div>
@@ -134,7 +134,7 @@ function Items({ items }: { items: ItemView[] }) {
             </div>
             {i.work !== undefined && (
               <details className="mt-2 text-xs">
-                <summary className="cursor-pointer text-muted-foreground">Delivered work (written by {i.seller})</summary>
+                <summary className="cursor-pointer text-muted-foreground">Delivered work (written by {i.name ?? i.seller})</summary>
                 <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-2 font-mono text-[11px] leading-relaxed">{i.work}</pre>
               </details>
             )}
