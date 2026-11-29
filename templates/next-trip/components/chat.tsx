@@ -46,21 +46,31 @@ function ToolNote({ part }: { part: { type: string; state: string } }) {
   );
 }
 
+/** Switches between light and dark. It shows what it switches to (a moon in light mode, a sun in dark mode). */
 function ThemeToggle() {
-  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
+  const [dark, setDark] = useState(false);
   useEffect(() => {
     const q = new URLSearchParams(location.search).get('theme');
-    if (q === 'light' || q === 'dark') setTheme(q);
+    setDark(q === 'dark' || (q !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
   }, []);
   useEffect(() => {
     const el = document.documentElement;
-    el.classList.toggle('dark', theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches));
-    el.classList.toggle('light', theme === 'light');
-  }, [theme]);
-  const next = theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system';
+    el.classList.toggle('dark', dark);
+    el.classList.toggle('light', !dark);
+  }, [dark]);
+  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
   return (
-    <button type="button" onClick={() => setTheme(next)} className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:bg-accent" aria-label={`Theme: ${theme}. Switch to ${next}.`}>
-      {theme === 'system' ? 'Auto' : theme === 'light' ? 'Light' : 'Dark'}
+    <button type="button" onClick={() => setDark(!dark)} aria-label={label} title={label} className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-foreground">
+      {dark ? (
+        <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+      ) : (
+        <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+        </svg>
+      )}
     </button>
   );
 }

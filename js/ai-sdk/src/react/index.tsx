@@ -330,9 +330,11 @@ export function PurchaseCard({ part, onDecide, onApprovedInAccord, sellerNames }
       <Items items={named(out.items.length ? out.items : plan.items)} />
       {(out.proofUrl || out.purchaseRef) && (
         <Footer>
-          <span className="truncate font-mono text-xs text-muted-foreground" title="purchaseRef: the same ref is the same purchase, never paid twice">
-            {out.purchaseRef ?? out.linkId}
-          </span>
+          {(out.purchaseRef ?? out.linkId) && (
+            <span className="min-w-0 truncate text-[11px] text-muted-foreground" title="This purchase's reference: the same reference is the same purchase, never paid twice.">
+              Reference: <span className="font-mono">{out.purchaseRef ?? out.linkId}</span>
+            </span>
+          )}
           <ProofLink href={out.proofUrl} />
         </Footer>
       )}
