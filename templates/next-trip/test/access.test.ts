@@ -66,10 +66,13 @@ test('a burst from many addresses pauses guessing for seconds only', () => {
   assert.equal(a.tooManyAttempts('198.51.100.20', t0 + 10_500), 0, 'clears within seconds');
 });
 
-test('the visitor is the first x-forwarded-for hop (set by Vercel), else x-real-ip', () => {
-  assert.equal(a.clientOf(new Request('http://x', { headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'x-real-ip': '10.9.9.9' } })), '203.0.113.7');
-  assert.equal(a.clientOf(new Request('http://x', { headers: { 'x-real-ip': '10.9.9.9' } })), '10.9.9.9');
-  assert.equal(a.clientOf(new Request('http://x')), 'unknown');
+test("the visitor is Vercel's x-real-ip, else the last x-forwarded-for hop (a client can't choose it)", () => {
+  const ip = (headers: Record<string, string>) => a.clientOf(new Request('http://x', { headers }));
+  assert.equal(ip({ 'x-forwarded-for': '1.1.1.1, 203.0.113.7', 'x-real-ip': '203.0.113.7' }), '203.0.113.7');
+  // A client that writes its own first hop every time still lands in the same bucket: the proxy's last hop.
+  assert.equal(ip({ 'x-forwarded-for': '6.6.6.1, 203.0.113.7' }), '203.0.113.7');
+  assert.equal(ip({ 'x-forwarded-for': '6.6.6.2, 203.0.113.7' }), '203.0.113.7');
+  assert.equal(ip({}), 'unknown');
 });
 
 test('Live is recognised by the network or by its host however written, and needs a real password', () => {

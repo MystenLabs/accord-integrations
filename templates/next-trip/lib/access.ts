@@ -106,11 +106,12 @@ const failures = new Map<string, number[]>();
 let burst: number[] = [];
 
 /**
- * The visitor's address: the first hop of x-forwarded-for, which Vercel sets (and overwrites, so a visitor can't choose
- * it); else x-real-ip; else one shared "unknown" bucket.
+ * The visitor's address: x-real-ip, which Vercel sets itself; else the LAST x-forwarded-for hop, the one added by the
+ * proxy in front of this app (earlier hops are written by the client and could be anything); else one shared bucket.
+ * On Vercel both are the real client address. Self-hosted, put the app behind a proxy that sets one of them.
  */
 export function clientOf(req: Request): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip')?.trim() || 'unknown';
+  return req.headers.get('x-real-ip')?.trim() || req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown';
 }
 
 const recent = (times: number[], windowMs: number, now: number) => times.filter((t) => now - t < windowMs);
