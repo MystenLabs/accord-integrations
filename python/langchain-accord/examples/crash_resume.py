@@ -82,7 +82,7 @@ def check(state: Order, config) -> Order:
 def pay(state: Order, config) -> Order:
     intent = accord.resume(state["intent_id"])
     r = intent.commit()  # a purchase already paid answers with its result; nothing is sent again
-    print(f"[pay]       {r.status}: paid {usd(r.paid_micros)}{f' (digest {r.digest[:10]}…)' if r.digest else ' (already paid: nothing sent)'}.")
+    print(f"[pay]       {r.status}: paid {usd(r.paid_micros)}{'' if r.digest else ' (already paid: nothing sent)'}.")
     crash_here("after-pay")
     return {"status": r.status}
 

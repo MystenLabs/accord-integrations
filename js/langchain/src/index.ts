@@ -16,7 +16,7 @@ export { MONEY_MOVING_TOOLS, TOOLS, X402_TOOLS, type ToolName } from '@getaccord
 
 export const VERSION = '0.1.0';
 /** Added to the Accord SDK's user-agent, so purchases made through this package can be counted. */
-export const USER_AGENT = `getaccord-langchain/${VERSION}`;
+export const USER_AGENT = `langchain-accord-js/${VERSION}`;
 const PRODUCT_NAME = 'Accord';
 
 /** What a model should be told about seller-written text (put it in the system prompt and an evaluator's prompt). */
@@ -139,7 +139,7 @@ const RULES: Record<string, string> = {
   invalid_expiry: 'Not started: that expiry is not valid. Nothing was paid.',
   invalid_purchase_ref: 'Not started: that purchase_ref is not valid. Nothing was held or paid.',
   tx_mismatch: "Refused before confirming: the payment service's transaction didn't match what you asked for. Nothing was confirmed or paid; money already held stays held until the purchase is cancelled or expires.",
-  intent_mismatch: 'The step ran, but the payment service named a different purchase from the one on chain. Check the purchase before going on.',
+  intent_mismatch: 'The step ran, but the payment service named a different purchase from the one recorded. Check the purchase before going on.',
   bad_condition: 'Not started: that condition or member list is not valid. Nothing was held or paid.',
   condition_unmet: 'Not settled: the condition is not decided yet. Nothing was paid; wait, check delivered work, or call everything off with settle_linked_purchase and cancel: true.',
   unknown_link: 'There is no linked purchase by that id.',
@@ -242,7 +242,7 @@ const HANDLERS: Handlers = {
     const r = cancel ? await l.cancel({ rejectUndecided: reject_undecided }) : await l.settle({ rejectUndecided: reject_undecided });
     return r.status === 'paid'
       ? `Settled in one step: paid ${r.paid.join(' and ')}; called off ${r.cancelled.join(', ') || 'nothing'}.`
-      : `Called off: ${String(r.reason ?? 'nobody was paid').replace(/^condition_impossible: /, '')} Held money goes back to the owner.`;
+      : `Called off: ${String(r.reason ?? 'nobody was paid').replace(/^condition_impossible: /, '').replace(/[.\s]*$/, '.')} Held money goes back to the owner.`;
   },
 
   async start_purchase(s, { budget_usd, coin, mode, expires_in_minutes, purchase_ref: ref, reason, alternatives, fee_declared }) {
