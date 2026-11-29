@@ -1,0 +1,72 @@
+# Publishes langchain-accord to PyPI with trusted publishing (OIDC): no PyPI token is stored anywhere.
+#
+# To release: set the version in python/langchain-accord/pyproject.toml and src/langchain_accord/_version.py,
+# commit, then push a tag with the same version:
+#   git tag langchain-accord-v0.1.0 && git push origin main langchain-accord-v0.1.0
+#
+# One-time setup on pypi.org (a "pending publisher" until the first upload creates the project): PyPI project
+# "langchain-accord", owner "MystenLabs", repository "accord-integrations", workflow
+# "release-langchain-python.yml", environment "pypi".
+name: Release langchain-accord
+
+on:
+  push:
+    tags: ['langchain-accord-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.13']
+    defaults:
+      run:
+        working-directory: python/langchain-accord
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[test]'
+      - run: pytest
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python/langchain-accord
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: The tag's version is the package's version
+        run: |
+          tag="${GITHUB_REF_NAME#langchain-accord-v}"
+          project=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          module=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/langchain_accord/_version.py)
+          echo "tag $tag, pyproject $project, __version__ $module"
+          [ "$tag" = "$project" ] && [ "$tag" = "$module" ] || { echo "Version mismatch: tag $tag, pyproject $project, __version__ $module"; exit 1; }
+      - run: pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: python/langchain-accord/dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # lets PyPI verify this run came from this repo, workflow and environment
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
