@@ -1,0 +1,37 @@
+name: ci
+# Manual for now: both packages need the Accord SDK release after 0.10.1 (getaccord, @getaccord/sdk, @getaccord/mcp
+# with ./tools). Add push and pull_request triggers once it is published.
+on:
+  workflow_dispatch:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python/langchain-accord
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[test]'
+      - run: pytest
+
+  js:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: js/langchain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build

@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-accord"
+version = "0.1.0"
+description = "Accord for LangChain and LangGraph: agents that pay several sellers as one decision, only for work that passes your evaluator, within limits enforced when money moves."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+authors = [{ name = "Accord" }]
+keywords = ["langchain", "langgraph", "ai agents", "payments", "accord"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Typing :: Typed",
+  "Operating System :: OS Independent",
+]
+dependencies = [
+  # purchase_ref on linked purchases, resume_link and user_agent arrive in the release after 0.10.1.
+  "getaccord>=0.10.2",
+  "langchain-core>=1.0,<2",
+]
+
+[project.optional-dependencies]
+langgraph = ["langgraph>=1.0,<2"]
+test = [
+  "pytest>=8",
+  "pytest-asyncio>=0.23",
+  "langchain-tests>=1.0",
+  "langgraph>=1.0,<2",
+  "langgraph-checkpoint-sqlite>=2",
+]
+
+[project.urls]
+Homepage = "https://useaccord.ai"
+Documentation = "https://useaccord.ai/quickstart/"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/langchain_accord"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/unit_tests"]
+pythonpath = ["src", "tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Unit tests never reach the network (the x402 tools are invoked against URLs that can't be reached).
+addopts = "--disable-socket --allow-unix-socket"
+filterwarnings = ["ignore:A test tried to use socket:UserWarning"]

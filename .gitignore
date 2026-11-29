@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tgz
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+.accord-flow-c-thread
+.DS_Store

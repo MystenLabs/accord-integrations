@@ -1,0 +1,60 @@
+{
+  "name": "@getaccord/langchain",
+  "version": "0.1.0",
+  "description": "Accord for LangChain.js and LangGraph.js: agents that pay several sellers as one decision, only for work that passes your evaluator, within limits enforced when money moves. Test mode.",
+  "homepage": "https://useaccord.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MystenLabs/accord-integrations.git",
+    "directory": "js/langchain"
+  },
+  "keywords": ["langchain", "langgraph", "agents", "payments", "accord"],
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./langgraph": {
+      "types": "./dist/langgraph.d.ts",
+      "default": "./dist/langgraph.js"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@getaccord/mcp": "^0.10.2",
+    "@getaccord/sdk": "^0.10.2"
+  },
+  "peerDependencies": {
+    "@langchain/core": ">=1.0.0 <2",
+    "@langchain/langgraph": ">=1.0.0 <2",
+    "zod": "^4.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@langchain/langgraph": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@langchain/core": "^1.5.1",
+    "@langchain/langgraph": "^1.7.5",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
