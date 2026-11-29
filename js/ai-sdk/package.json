@@ -1,0 +1,87 @@
+{
+  "name": "@getaccord/ai-sdk",
+  "version": "0.1.0",
+  "description": "Accord for the Vercel AI SDK: pay several sellers together or nobody, pay only for accepted work, never pay twice. Tools, approval cards and purchase cards. Test mode.",
+  "homepage": "https://useaccord.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MystenLabs/accord-integrations.git",
+    "directory": "js/ai-sdk"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "ai",
+    "ai-sdk",
+    "vercel",
+    "agents",
+    "payments",
+    "tools",
+    "accord"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./workflow": {
+      "types": "./dist/workflow.d.ts",
+      "default": "./dist/workflow.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "registry",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/registry.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts",
+    "prepublishOnly": "npm run build",
+    "e2e": "node e2e/live.ts",
+    "registry": "node scripts/registry.mjs"
+  },
+  "dependencies": {
+    "@getaccord/sdk": "^0.10.2"
+  },
+  "peerDependencies": {
+    "ai": ">=6.0.0",
+    "react": ">=18",
+    "zod": "^3.25.76 || ^4.1.8"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@ai-sdk/react": "4.0.189",
+    "@ai-sdk/workflow": "2.0.116",
+    "@getaccord/sdk": "^0.10.2",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "ai": "7.0.184",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.9.0",
+    "workflow": "5.8.0",
+    "zod": "4.6.7"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
