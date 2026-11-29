@@ -4,6 +4,7 @@ import { accordToolApproval, accordTools } from '@getaccord/ai-sdk';
 import { convertToModelMessages, isStepCount, streamText, type UIMessage } from 'ai';
 import { modelChoice, modelFor } from '@/lib/model';
 import { INSTRUCTIONS } from '@/lib/settings';
+import { guard } from '@/lib/access';
 
 // The Accord SDK needs Node (node:crypto): never the Edge runtime.
 export const runtime = 'nodejs';
@@ -13,6 +14,9 @@ export const maxDuration = 120;
 const APPROVE_ABOVE = Number(process.env.APPROVE_ABOVE_CENTS ?? 500_00);
 
 export async function POST(req: Request) {
+  // Anyone with this app's link could otherwise spend up to the key's limits.
+  const denied = guard(req);
+  if (denied) return denied;
   const { messages }: { messages: UIMessage[] } = await req.json();
   // The key is read from ACCORD_AGENT_KEY on the server; no tool takes it or returns it.
   const tools = accordTools({ approveAbove: APPROVE_ABOVE });

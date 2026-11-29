@@ -36,9 +36,23 @@ Open http://localhost:3000 and click **Book my NYC trip**.
 
 No model key? The app uses a scripted demo model, so you can try Accord right away. For a real model, set `AI_GATEWAY_API_KEY` (or run `vercel env pull` in a linked project). Accord is real either way: test money, real limits, real records.
 
+## Who can use your deployed app
+
+**Anyone who can open the app's link can chat with its agent, and so spend up to the agent key's limits.** The in-chat **Approve** is clicked by whoever is chatting: it's a convenience, not a control. What controls spending is the key's limits in Accord.
+
+- **Test mode** (test money): the app runs open and says so at the top of every page. Set `ACCESS_PASSWORD` to lock it.
+- **Live** (real money): the app **refuses to start** until `ACCESS_PASSWORD` is set (12 characters or more). Visitors then unlock it once per browser.
+- Also turn on [Vercel Deployment Protection](https://vercel.com/docs/deployment-protection) for previews and production if you can.
+
+### Using it on Live
+
+1. In your Accord dashboard (app.useaccord.ai), give the agent key an **approval line** low enough that real purchases wait for you: then you approve them in Accord, not in a chat a visitor controls. Keep its weekly budget and allowed sellers tight.
+2. Set `ACCORD_NETWORK=mainnet` and a Live agent key, and `ACCESS_PASSWORD` (12+ characters, Sensitive).
+3. Share the password only with people you'd let spend within those limits.
+
 ## Deploy
 
-Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it **Sensitive**. On Vercel the AI Gateway signs in by itself, so no model key is needed.
+Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it **Sensitive**. On Vercel the AI Gateway signs in by itself, so no model key is needed. Add `ACCESS_PASSWORD` too unless you're happy for anyone with the link to spend the test key's limits.
 
 - Use one agent key per environment, and keep preview deployments' limits tight.
 - Never put the owner token (`own_…`) in the deployment: an agent holding it could approve its own spending. The app refuses to start its tools if `ACCORD_OWNER_TOKEN` is set.
@@ -53,7 +67,7 @@ Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it *
 | Book a second trip on the same key | Refused by the key's $2,000 weekly budget. Nothing is paid; the agent says why. |
 | Book on a key whose approval line is below $1,145 | **Approve in Accord**: the owner approves in the dashboard, then **I've approved it**. The chat doesn't ask again. |
 | **Durable**, book, approve in Accord | The workflow waits, checks again every 15 seconds (`APPROVAL_CHECK_SECONDS`), and pays once you approve. |
-| **Durable**, with `ACCORD_DEMO_CRASH_ONCE=1` | The server stops right after the money is held, before anyone is paid. Run `npm run dev` again: the workflow picks up where it stopped, and the trip is paid once. |
+| **Durable**, with `ACCORD_DEMO_CRASH_ONCE=1` | The server stops right after the money is held, before anyone is paid. Run `npm run dev` again: the page reconnects by itself, the workflow picks up where it stopped, and the trip is paid once. |
 
 ## How it fits together
 
@@ -63,7 +77,8 @@ Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it *
 | `components/chat.tsx` | `useChat`, `PurchaseCard` for purchases, approvals in the chat. |
 | `workflows/procure.ts` | Flow C: the `WorkflowAgent`. `buyTogether` runs at workflow level so it can `sleep()` while waiting for approval. |
 | `workflows/steps.ts` | Each Accord call as a `'use step'` function. The tool call's ID is the purchase's `purchaseRef`, the same on every retry, so a retried step gets the same purchase back. |
-| `instrumentation.ts` | Starts the workflow runtime when the server starts, so a run a stopped server left mid-way carries on. |
+| `instrumentation.ts` | Refuses to start on Live without `ACCESS_PASSWORD`; starts the workflow runtime, so a run a stopped server left mid-way carries on. |
+| `lib/access.ts` | The access password: every route that can spend checks it (`/api/chat`, `/api/durable`, its reconnect, `/api/test-mode`). |
 | `lib/scripted-model.ts` | The demo model used when there's no AI Gateway key. |
 
 ## Settings
@@ -71,6 +86,8 @@ Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it *
 | Variable | Default | |
 | --- | --- | --- |
 | `ACCORD_AGENT_KEY` | required | Server only. |
+| `ACCESS_PASSWORD` | | Locks the app: visitors enter it once per browser. Required (12+ characters) on Live. |
+| `ACCORD_NETWORK` | test | `mainnet` for Live (real money). |
 | `AI_GATEWAY_API_KEY` | | A real model locally. On Vercel it isn't needed. |
 | `MODEL` | `anthropic/claude-sonnet-5.5` | Any AI Gateway model, or `scripted`. |
 | `APPROVE_ABOVE_CENTS` | `50000` | Chat purchases above this ask in the chat. |

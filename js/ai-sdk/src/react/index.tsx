@@ -248,10 +248,15 @@ export type PurchaseCardProps = {
   onDecide?: (d: ApprovalDecision) => void | PromiseLike<void>;
   /** When Accord asks the key's owner: called when the person says they've approved it in Accord. */
   onApprovedInAccord?: () => void;
+  /**
+   * Sellers' own names by seller ("skyfare" → "SkyFare"), for items Accord hasn't answered for yet (the in-chat
+   * approval). Accord's answers carry names by themselves.
+   */
+  sellerNames?: Record<string, string>;
 };
 
 /** What the model asked to buy, before Accord has answered. */
-function planned(input: unknown): { items: ItemView[]; total: string } {
+function planned(input: unknown, names: Record<string, string> = {}): { items: ItemView[]; total: string } {
   const i = (input ?? {}) as { items?: { seller?: string; amountUsd?: number; note?: string; type?: string }[]; members?: { name?: string; items?: { seller?: string; amountUsd?: number; note?: string; type?: string }[] }[] };
   const rows = [...(i.items ?? []).map((x) => ({ ...x, member: undefined as string | undefined })), ...(i.members ?? []).flatMap((m) => (m.items ?? []).map((x) => ({ ...x, member: m.name })))];
   let total = 0n;
@@ -260,13 +265,14 @@ function planned(input: unknown): { items: ItemView[]; total: string } {
     .map((x) => {
       const m = Number.isFinite(x.amountUsd) && (x.amountUsd as number) > 0 ? BigInt(Math.round((x.amountUsd as number) * 1_000_000)) : 0n;
       total += m;
-      return { seller: x.seller as string, amount: dollars(m), amountMicros: m.toString(), ...(x.note ? { note: String(x.note) } : {}), type: x.type === 'deliver' ? ('deliver' as const) : ('reserve' as const), state: 'planned', ...(x.member ? { member: x.member } : {}) };
+      return { seller: x.seller as string, ...(names[x.seller as string] ? { name: names[x.seller as string] } : {}), amount: dollars(m), amountMicros: m.toString(), ...(x.note ? { note: String(x.note) } : {}), type: x.type === 'deliver' ? ('deliver' as const) : ('reserve' as const), state: 'planned', ...(x.member ? { member: x.member } : {}) };
     });
   return { items, total: dollars(total) };
 }
 
-export function PurchaseCard({ part, onDecide, onApprovedInAccord }: PurchaseCardProps) {
-  const plan = planned(part.input);
+export function PurchaseCard({ part, onDecide, onApprovedInAccord, sellerNames }: PurchaseCardProps) {
+  const plan = planned(part.input, sellerNames);
+  const named = (items: ItemView[]) => (sellerNames ? items.map((i) => (i.name || !sellerNames[i.seller] ? i : { ...i, name: sellerNames[i.seller] })) : items);
 
   if (part.state === 'approval-requested' && part.approval) {
     return <ApprovalCard kind="chat" title={part.approval.requestReason} items={plan.items} total={plan.total} approvalId={part.approval.id} onDecide={onDecide} />;
@@ -301,7 +307,7 @@ export function PurchaseCard({ part, onDecide, onApprovedInAccord }: PurchaseCar
   }
 
   if (out.state === 'awaiting_approval') {
-    return <ApprovalCard kind="accord" items={out.items.length ? out.items : plan.items} total={out.total} approveUrl={out.approveUrl} reason={out.reason} onApprovedInAccord={onApprovedInAccord} />;
+    return <ApprovalCard kind="accord" items={named(out.items.length ? out.items : plan.items)} total={out.total} approveUrl={out.approveUrl} reason={out.reason} onApprovedInAccord={onApprovedInAccord} />;
   }
 
   const s = STATE[out.state];
@@ -321,7 +327,7 @@ export function PurchaseCard({ part, onDecide, onApprovedInAccord }: PurchaseCar
   return (
     <Card label="Purchase">
       <Header title={HEADLINE[out.state]} badge={<Badge tone={s.tone} live={live}>{s.label}</Badge>} sub={sub} />
-      <Items items={out.items.length ? out.items : plan.items} />
+      <Items items={named(out.items.length ? out.items : plan.items)} />
       {(out.proofUrl || out.purchaseRef) && (
         <Footer>
           <span className="truncate font-mono text-xs text-muted-foreground" title="purchaseRef: the same ref is the same purchase, never paid twice">

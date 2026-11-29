@@ -2,11 +2,15 @@
 // It uses the agent key's own test-mode call; Live has no such switch.
 import { Accord, TESTNET_URL } from '@getaccord/sdk';
 import { agentKey } from '@getaccord/ai-sdk';
+import { guard } from '@/lib/access';
 
 export const runtime = 'nodejs';
 const SELLERS = new Set(['skyfare', 'stayco', 'ridenow']);
 
 export async function POST(req: Request) {
+  // Anyone with this app's link could otherwise spend up to the key's limits.
+  const denied = guard(req);
+  if (denied) return denied;
   const { seller, decline } = (await req.json()) as { seller?: string; decline?: boolean };
   const accord = new Accord();
   if (accord.url !== TESTNET_URL && !/^http:\/\/(127\.0\.0\.1|localhost)/.test(accord.url)) {

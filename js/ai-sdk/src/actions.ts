@@ -16,6 +16,7 @@ import {
   type LinkStatus,
 } from '@getaccord/sdk';
 import { dollars, type ItemView, type PurchaseView } from './view.ts';
+import { USER_AGENT } from './version.ts';
 
 /** Every purchase made through this package has a purchaseRef starting with this. */
 export const PURCHASE_REF_PREFIX = 'aisdk:';
@@ -59,7 +60,27 @@ export function agentKey(env: Record<string, string | undefined> = process.env):
 }
 
 let shared: Accord | undefined;
-const client = (ctx: AccordContext) => ctx.accord ?? (shared ??= new Accord());
+const client = (ctx: AccordContext) => ctx.accord ?? (shared ??= new Accord({ userAgent: USER_AGENT }));
+
+// --- Sellers' own names ---
+
+const NAMES_TTL_MS = 5 * 60_000;
+const namesCache = new WeakMap<Accord, { at: number; names: Promise<Record<string, string>> }>();
+
+/** Each seller's own name for people ("SkyFare"), from Accord's public directory; cached for 5 minutes. Never throws. */
+export function sellerNames(ctx: AccordContext = {}): Promise<Record<string, string>> {
+  const accord = client(ctx);
+  const hit = namesCache.get(accord);
+  if (hit && Date.now() - hit.at < NAMES_TTL_MS) return hit.names;
+  const names = accord
+    .listSellers({ includeKeyCheck: false })
+    .then((list) => Object.fromEntries(list.filter((x) => x.displayName).map((x) => [x.seller, oneLine(x.displayName)])))
+    .catch(() => ({}) as Record<string, string>);
+  namesCache.set(accord, { at: Date.now(), names });
+  return names;
+}
+
+const withNames = (items: ItemView[], names: Record<string, string>) => items.map((i) => (i.name || !names[i.seller] ? i : { ...i, name: names[i.seller] }));
 
 // --- Money and text ---
 
@@ -107,6 +128,8 @@ const RULES: Record<string, string> = {
   network_error: "Couldn't reach Accord. This is not a spending rule; nothing new was paid. Try again in a minute.",
   old_version: 'This agent key was made for an earlier version of Accord. Make a new one: npx @getaccord/cli init --force.',
   awaiting_owner: 'This agent key is waiting for its owner to add it to their account in the Accord dashboard.',
+  plan_left:
+    "Not paid yet: this purchase was approved as a set of items, and some of them aren't held yet. Call buyTogether again with the same purchaseRef and every approved item, or call it off with callOff. Nothing was paid.",
 };
 /** Codes that are the owner's limits: the model is told not to work around them. */
 const POLICY = new Set(['limit_exceeded', 'seller_not_allowed', 'key_revoked', 'key_expired', 'seller_cap_exceeded', 'seller_too_often', 'not_as_approved', 'coin_not_allowed']);
@@ -117,7 +140,9 @@ export function explain(e: unknown): { code: string; reason: string; message: st
   const code = typeof err?.code === 'string' ? err.code : '';
   const detail = oneLine(String(err?.message ?? e).replace(/^\w+: /, '')).replace(/\bintent 0x[0-9a-f]{16,}\b/gi, 'this purchase');
   const lead = RULES[code] ?? (code ? `Refused (${code}).` : 'Something went wrong; this is not a spending rule.');
-  const reason = sentence(detail && detail !== lead ? `${lead} ${detail}` : lead);
+  // Codes whose own line already says everything: the service's wording isn't added (it may use words we avoid).
+  const own = code === 'plan_left';
+  const reason = sentence(detail && detail !== lead && !own ? `${lead} ${detail}` : lead);
   const message = POLICY.has(code)
     ? `${reason}\nThese limits are enforced by Accord, not by you; don't try to work around them. Tell the user what was refused and why.`
     : reason;
@@ -215,7 +240,7 @@ function fromState(s: IntentState, ref: string | undefined, extra: Partial<Purch
 }
 
 function awaiting(base: Omit<PurchaseView, 'message' | 'state'>, ref: string | undefined, accord?: Accord, detail?: string): PurchaseView {
-  const approveUrl = `${dashboardFor((accord ?? shared ?? new Accord()).url)}/approvals`;
+  const approveUrl = `${dashboardFor((accord ?? client({})).url)}/approvals`;
   return view(
     { ...base, state: 'awaiting_approval', approveUrl, reason: detail },
     `Waiting for a person's approval in Accord. No money was drawn.${detail ? ` ${detail}` : ''}`,
@@ -251,6 +276,8 @@ export type ReviewInput = {
 
 export type LinkedInput = {
   condition: string;
+  /** This linked purchase's own key; each member gets "{purchaseRef}/{member}". Defaults to the tool call's ID. */
+  purchaseRef?: string;
   members: { name: string; items: ItemInput[] }[];
   expiresInMinutes?: number;
 };
@@ -345,13 +372,16 @@ export async function* buyTogetherSteps(input: BuyTogetherInput, ctx: AccordCont
   const key = agentKey();
   const accord = client(ctx);
   let ref: string | undefined;
-  const planned = (() => {
-    try {
-      return plannedItems(input.items);
-    } catch {
-      return [];
-    }
-  })();
+  const planned = withNames(
+    (() => {
+      try {
+        return plannedItems(input.items);
+      } catch {
+        return [];
+      }
+    })(),
+    await sellerNames(ctx),
+  );
   const base = { kind: 'purchase' as const, mode: input.mode ?? 'all', total: dollars(sumOf(planned)), items: planned };
   try {
     ref = purchaseRefFor(input.purchaseRef, ctx.toolCallId);
@@ -360,7 +390,7 @@ export async function* buyTogetherSteps(input: BuyTogetherInput, ctx: AccordCont
     const budget = input.budgetUsd !== undefined ? exact(input.budgetUsd) : amounts.reduce((s, a) => s + a, 0n);
     yield view({ ...base, purchaseRef: ref, state: 'holding' }, 'Holding money with the sellers. Nothing is paid yet.');
 
-    const intent = await accord.intent({
+    let intent = await accord.intent({
       key,
       budgetMicros: budget,
       mode: input.mode ?? 'all',
@@ -374,7 +404,10 @@ export async function* buyTogetherSteps(input: BuyTogetherInput, ctx: AccordCont
       if ((e as AccordError)?.code === 'awaiting_approval') {
         return awaiting({ ...base, purchaseRef: ref, purchaseId: intent.id }, ref, accord, sentence(String((e as Error).message).replace(/^\w+: /, '').split(/ No money| The key's owner| Place holds/)[0]));
       }
-      throw e;
+      // A purchase that got only some of its items on an earlier call: place the rest (QA N-2).
+      const completed = (e as AccordError)?.code === 'duplicate_purchase_ref' && intent.reused ? await placeMissing(accord, key, intent.id!, input.items, amounts) : undefined;
+      if (!completed) throw e;
+      intent = completed;
     }
     let state = await intent.state();
     yield fromState(state, ref, {}, planned);
@@ -390,6 +423,27 @@ export async function* buyTogetherSteps(input: BuyTogetherInput, ctx: AccordCont
   } catch (e) {
     return refusedView(e, { ...base, ...(ref ? { purchaseRef: ref } : {}) });
   }
+}
+
+/**
+ * An open purchase that holds only some of the items asked for now (an earlier call named fewer; QA N-2): places the
+ * missing ones on the same purchase, so it can be completed. Only when every hold already placed is one of the items
+ * asked for, so a call naming different items is still refused. Accord checks each new hold against what the owner
+ * approved (not_as_approved otherwise). Returns undefined when that isn't the case.
+ */
+async function placeMissing(accord: Accord, key: string, intentId: string, items: ItemInput[], amounts: bigint[]): Promise<Intent | undefined> {
+  const s = await accord.get(intentId, { key });
+  if (s.status !== 'open') return undefined;
+  const left = items.map((i, n) => ({ seller: i.seller, micros: amounts[n], type: i.type ?? 'reserve', note: i.note ?? '' }));
+  for (const h of s.holds) {
+    const n = left.findIndex((a) => a.seller === h.seller && a.type === h.type && a.micros === microsOf(h.amount, h.amountMicros));
+    if (n < 0) return undefined; // A hold that wasn't asked for now: not the partial case.
+    left.splice(n, 1);
+  }
+  if (!left.length) return undefined;
+  const intent = await accord.resume(intentId, { key });
+  await Promise.all(left.map((a) => intent.hold(a.seller, { amountMicros: a.micros, type: a.type, ref: a.note.slice(0, 200) })));
+  return intent;
 }
 
 /** buyTogetherSteps without the stages: the final result only (for a WorkflowAgent step). */
@@ -470,19 +524,10 @@ export async function callOff(input: { purchaseRef?: string; linkId?: string }, 
 
 // --- Linked purchases ---
 
-/**
- * A linked purchase opened earlier, picked up by its ID: the service's public record names its condition and member
- * purchases, and each member is resumed with this key (the SDK checks every step is this key's before confirming it).
- */
+/** A linked purchase opened earlier, picked up by its ID with this key (the SDK checks each step is this key's). */
 async function resumeLink(linkId: string, ctx: AccordContext): Promise<LinkedPurchase> {
-  const key = agentKey();
-  const accord = client(ctx);
   if (!/^lnk_[A-Za-z0-9_-]{8,40}$/.test(linkId)) throw new AccordError('unknown_link', 'That is not a linked purchase ID (lnk_…).');
-  const rec = (await accord.call('GET', `/v1/links/${linkId}`)) as { id: string; condition: string; members: { name: string; intentId: string }[] };
-  const link = new LinkedPurchase(accord, { key, condition: rec.condition, members: Object.fromEntries(rec.members.map((m) => [m.name, { holds: [] }])) });
-  link.id = rec.id;
-  for (const m of rec.members) link.members[m.name] = await accord.resume(m.intentId, { key });
-  return link;
+  return client(ctx).resumeLink(linkId, { key: agentKey() });
 }
 
 function linkedFrom(s: LinkStatus, extra: Partial<PurchaseView>, states?: Record<string, IntentState>, asked?: ItemView[]): PurchaseView {
@@ -539,18 +584,22 @@ async function settleLink(link: LinkedPurchase, ctx: AccordContext, asked?: Item
 export async function* linkedPurchaseSteps(input: LinkedInput, ctx: AccordContext = {}): AsyncGenerator<PurchaseView, PurchaseView> {
   const key = agentKey();
   const accord = client(ctx);
-  const planned = (() => {
-    try {
-      return input.members.flatMap((m) => plannedItems(m.items).map((i) => ({ ...i, member: m.name })));
-    } catch {
-      return [];
-    }
-  })();
+  const planned = withNames(
+    (() => {
+      try {
+        return input.members.flatMap((m) => plannedItems(m.items).map((i) => ({ ...i, member: m.name })));
+      } catch {
+        return [];
+      }
+    })(),
+    await sellerNames(ctx),
+  );
   const base = { kind: 'linked' as const, condition: input.condition, total: dollars(sumOf(planned)), items: planned };
   try {
     yield view({ ...base, state: 'holding' }, 'Holding money with each member. Nothing is paid yet.');
     const link = await accord.link({
       key,
+      ...(input.purchaseRef || ctx.toolCallId ? { purchaseRef: purchaseRefFor(input.purchaseRef, ctx.toolCallId) } : {}),
       condition: input.condition,
       expiresIn: `${input.expiresInMinutes ?? 15}m`,
       members: Object.fromEntries(

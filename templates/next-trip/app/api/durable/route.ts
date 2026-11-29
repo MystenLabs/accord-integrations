@@ -4,10 +4,14 @@ import { createUIMessageStreamResponse, type UIMessage } from 'ai';
 import { start } from 'workflow/api';
 import { modelChoice } from '@/lib/model';
 import { procure } from '@/workflows/procure';
+import { guard } from '@/lib/access';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: Request) {
+  // Anyone with this app's link could otherwise spend up to the key's limits.
+  const denied = guard(req);
+  if (denied) return denied;
   const { messages }: { messages: UIMessage[] } = await req.json();
   const run = await start(procure, [
     messages,

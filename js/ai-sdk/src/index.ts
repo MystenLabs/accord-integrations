@@ -10,9 +10,11 @@
 import type { Accord } from '@getaccord/sdk';
 import * as actions from './actions.ts';
 import { Accord as AccordClient } from '@getaccord/sdk';
+import { USER_AGENT } from './version.ts';
 import { accordToolApproval as approvalFor, defineAccordTools, stages, type AccordToolDefinitionOptions, type Executors, type ExecOptions } from './definitions.ts';
 
 export { actions };
+export { USER_AGENT, VERSION } from './version.ts';
 export { agentKey, explain, purchaseRefFor, PURCHASE_REF_PREFIX, type AccordContext, type BuyTogetherInput, type ItemInput, type LinkedInput, type ReviewInput } from './actions.ts';
 export { dollars, isPurchaseView, type ItemView, type PurchaseState, type PurchaseView } from './view.ts';
 
@@ -41,7 +43,7 @@ function continuesPurchase(accord?: Accord) {
     const given = (input as { purchaseRef?: unknown })?.purchaseRef;
     if (name !== 'buyTogether' || typeof given !== 'string' || !given.trim()) return false;
     try {
-      const client = accord ?? (shared ??= new AccordClient());
+      const client = accord ?? (shared ??= new AccordClient({ userAgent: USER_AGENT }));
       return !!(await client.intentByPurchaseRef(actions.purchaseRefFor(given, undefined), actions.agentKey()));
     } catch {
       return false; // Can't tell: ask.
@@ -51,7 +53,7 @@ function continuesPurchase(accord?: Accord) {
 
 /** AI SDK 7's toolApproval for Accord's tools: purchases above `approveAbove` cents (default 0: all) ask in the chat. */
 export function accordToolApproval(opts: { approveAbove?: number; accord?: Accord } = {}) {
-  return approvalFor({ approveAbove: opts.approveAbove, alreadyApproved: continuesPurchase(opts.accord) });
+  return approvalFor({ approveAbove: opts.approveAbove, alreadyApproved: continuesPurchase(opts.accord), sellerNames: () => actions.sellerNames({ accord: opts.accord }) });
 }
 
 export function accordTools(opts: AccordToolsOptions = {}) {

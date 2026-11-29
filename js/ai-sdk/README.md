@@ -81,7 +81,9 @@ There are two, and they stack:
 1. **In the chat.** Purchases above `approveAbove` cents (default 0: every purchase) ask the person before anything is held. On AI SDK 7 pass `accordToolApproval()` as `toolApproval`. The tools also set `needsApproval`, which AI SDK 6 reads. A call that continues a purchase the person already approved (same `purchaseRef`) isn't asked again.
 2. **In Accord.** Above the key's own approval line, Accord holds the purchase for its owner. The tool returns `awaiting_approval` with a link to the dashboard; `PurchaseCard` shows **Approve in Accord**. After the owner approves, call `buyTogether` again with the same items and `purchaseRef`. Accord only lets it pay the items that were approved.
 
-The chat approval is a convenience. Accord's limits and approval line are what's enforced.
+The chat approval is a convenience, not a control: in a deployed app it's clicked by whoever is chatting. Accord's limits and approval line are what's enforced.
+
+**A deployed chat is public.** Anyone who can open it can make its agent spend up to the key's limits. Put the app behind a password or Vercel Deployment Protection (the template refuses to run on Live without its `ACCESS_PASSWORD`), keep the key's limits tight, and on Live give the key an approval line in the Accord dashboard so real purchases wait for the owner there.
 
 ## Durable agents (WorkflowAgent)
 

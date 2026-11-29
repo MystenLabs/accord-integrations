@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 
 type Flow = 'chat' | 'durable';
 const RUN_KEY = 'accord-trip-durable-run';
+/** The durable chat's messages up to its last request, kept so a reconnect after a restart shows them again. */
+const MESSAGES_KEY = 'accord-trip-durable-messages';
 
 const SUGGESTIONS = ['Book my NYC trip: flight, hotel and car', 'What can my agent still spend?', 'Who sells hotels?'];
 
@@ -116,11 +118,103 @@ function Shell({ flow, children }: { flow: Flow; children: ReactNode }) {
   );
 }
 
+type Status = { mode: 'test' | 'live'; locked: boolean; unlocked: boolean; problem: string | null };
+
+/** Locked app: asks for its access password. */
+function Unlock({ onDone }: { onDone: () => void }) {
+  const [pw, setPw] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await fetch('/api/unlock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      if (r.ok) onDone();
+      else setError(((await r.json().catch(() => ({}))) as { message?: string }).message ?? 'That password didn’t work.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit} className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-3 py-16">
+      <h1 className="text-xl font-semibold">This app is locked</h1>
+      <p className="text-sm text-muted-foreground">Its agent can spend money, so only people with the access password can use it.</p>
+      <input
+        type="password"
+        value={pw}
+        onChange={(e) => setPw(e.target.value)}
+        autoFocus
+        aria-label="Access password"
+        placeholder="Access password"
+        className="h-10 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      {error && <p className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+      <button type="submit" disabled={busy || !pw} className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50">
+        {busy ? 'Checking…' : 'Unlock'}
+      </button>
+    </form>
+  );
+}
+
+/** Checks the app is safe to use before showing the chat: Live needs a password; locked apps ask for it. */
 export function Chat({ flow }: { flow: Flow }) {
-  const [activeRun, setActiveRun] = useState<string | undefined>();
+  const [status, setStatus] = useState<Status>();
+  const [failed, setFailed] = useState(false);
+  const load = () =>
+    fetch('/api/status')
+      .then((r) => r.json() as Promise<Status>)
+      .then(setStatus)
+      .catch(() => setFailed(true));
   useEffect(() => {
-    if (flow === 'durable') setActiveRun(localStorage.getItem(RUN_KEY) ?? undefined);
+    load();
+  }, []);
+
+  if (failed) return <Shell flow={flow}><p className="py-16 text-sm text-muted-foreground">Couldn’t reach this app’s server. Reload to try again.</p></Shell>;
+  if (!status) return <Shell flow={flow}><p className="py-16 text-sm text-muted-foreground">Loading…</p></Shell>;
+  if (status.problem) {
+    return (
+      <Shell flow={flow}>
+        <section role="alert" className="my-16 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-200">
+          <h1 className="mb-1 font-semibold">This app isn’t ready to run</h1>
+          {status.problem}
+        </section>
+      </Shell>
+    );
+  }
+  if (status.locked && !status.unlocked) return <Shell flow={flow}><Unlock onDone={load} /></Shell>;
+  return <Conversation flow={flow} status={status} />;
+}
+
+function Conversation({ flow, status }: { flow: Flow; status: Status }) {
+  const [activeRun, setActiveRun] = useState<string | undefined>();
+  const [saved, setSaved] = useState<UIMessage[] | undefined>();
+  const [ready, setReady] = useState(flow === 'chat');
+  useEffect(() => {
+    if (flow !== 'durable') return;
+    // A durable run still going (after a refresh or a server restart): its messages and run ID, to reconnect.
+    const run = localStorage.getItem(RUN_KEY) ?? undefined;
+    setActiveRun(run);
+    try {
+      if (run) setSaved(JSON.parse(localStorage.getItem(MESSAGES_KEY) ?? '[]') as UIMessage[]);
+    } catch {
+      setSaved(undefined);
+    }
+    setReady(true);
   }, [flow]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    fetch('/api/sellers')
+      .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
+      .then(setNames)
+      .catch(() => undefined);
+  }, []);
+  if (!ready) return <Shell flow={flow}><p className="py-16 text-sm text-muted-foreground">Loading…</p></Shell>;
+  return <ChatBody flow={flow} status={status} activeRun={activeRun} saved={saved} names={names} />;
+}
+
+function ChatBody({ flow, status, activeRun, saved, names }: { flow: Flow; status: Status; activeRun?: string; saved?: UIMessage[]; names: Record<string, string> }) {
 
   const transport = useMemo(
     () =>
@@ -131,7 +225,10 @@ export function Chat({ flow }: { flow: Flow }) {
               const id = res.headers.get('x-workflow-run-id');
               if (id) localStorage.setItem(RUN_KEY, id);
             },
-            onChatEnd: () => localStorage.removeItem(RUN_KEY),
+            onChatEnd: () => {
+              localStorage.removeItem(RUN_KEY);
+              localStorage.removeItem(MESSAGES_KEY);
+            },
             prepareReconnectToStreamRequest: ({ api, ...rest }) => {
               const id = localStorage.getItem(RUN_KEY);
               if (!id) throw new Error('No durable run to reconnect to.');
@@ -142,9 +239,10 @@ export function Chat({ flow }: { flow: Flow }) {
     [flow],
   );
 
-  const { messages, sendMessage, status, addToolApprovalResponse, error } = useChat({
+  const { messages, sendMessage, status: chatStatus, addToolApprovalResponse, error, resumeStream, clearError } = useChat({
     id: flow,
     transport,
+    ...(saved?.length ? { messages: saved } : {}),
     resume: flow === 'durable' && !!activeRun,
     // After the person answers an in-chat approval, carry on by itself.
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
@@ -155,7 +253,42 @@ export function Chat({ flow }: { flow: Flow }) {
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages]);
-  const busy = status === 'submitted' || status === 'streaming';
+  const busy = chatStatus === 'submitted' || chatStatus === 'streaming';
+
+  // Durable: keep the messages up to the last request, so a reconnect (which replays the answer) shows them again.
+  useEffect(() => {
+    if (flow !== 'durable' || !messages.length) return;
+    const lastUser = messages.map((m) => m.role).lastIndexOf('user');
+    try {
+      localStorage.setItem(MESSAGES_KEY, JSON.stringify(messages.slice(0, lastUser + 1)));
+    } catch {
+      // Storage full or blocked: a reconnect then shows the answer without the question.
+    }
+  }, [flow, messages]);
+
+  // Durable: the server went away mid-run (a restart, a deploy). The run carries on there; reconnect once it's back.
+  const [reconnecting, setReconnecting] = useState(false);
+  useEffect(() => {
+    if (flow !== 'durable' || !error || !localStorage.getItem(RUN_KEY)) return;
+    setReconnecting(true);
+    let stop = false;
+    const tick = async () => {
+      while (!stop) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const up = await fetch('/api/status').then((r) => r.ok).catch(() => false);
+        if (up && !stop) {
+          clearError();
+          setReconnecting(false);
+          await resumeStream().catch(() => undefined);
+          return;
+        }
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+    };
+  }, [flow, error, clearError, resumeStream]);
   const send = (text: string) => {
     if (!text.trim() || busy) return;
     sendMessage({ text });
@@ -168,6 +301,11 @@ export function Chat({ flow }: { flow: Flow }) {
 
   return (
     <Shell flow={flow}>
+      {status.mode === 'test' && !status.locked && (
+        <p role="note" className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100">
+          Anyone with this app’s link can use it to spend up to this agent key’s limits (test money). Set ACCESS_PASSWORD to lock it.
+        </p>
+      )}
       <main className="flex flex-1 flex-col gap-4 py-6">
         {messages.length === 0 && (
           <section className="flex flex-1 flex-col justify-center gap-4 py-10">
@@ -208,6 +346,7 @@ export function Chat({ flow }: { flow: Flow }) {
                     part={part}
                     onDecide={addToolApprovalResponse}
                     onApprovedInAccord={flow === 'chat' ? () => send("I've approved it in Accord. Please finish booking.") : undefined}
+                    sellerNames={names}
                   />
                 );
               }
@@ -216,8 +355,9 @@ export function Chat({ flow }: { flow: Flow }) {
             })}
           </div>
         ))}
-        {status === 'submitted' && <p className="text-xs text-muted-foreground">Thinking…</p>}
-        {error && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-200">{error.message}</p>}
+        {chatStatus === 'submitted' && <p className="text-xs text-muted-foreground">Thinking…</p>}
+        {reconnecting && <p className="text-sm text-muted-foreground">The server restarted. Your purchase carries on there; reconnecting…</p>}
+        {error && !reconnecting && <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-200">{error.message}</p>}
         <div ref={end} />
       </main>
 

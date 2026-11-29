@@ -51,6 +51,12 @@ export const schemas = {
   }),
   linkedPurchase: z.object({
     condition: z.string().max(500).describe('Member names with "and", "or" and parentheses, e.g. "scout and (marketpulse or quantfeed)". "or" is a preference order and never pays both.'),
+    purchaseRef: z
+      .string()
+      .min(1)
+      .max(150)
+      .optional()
+      .describe("This linked purchase's own ID (the task it's for). Reuse it on any retry: the same purchaseRef is the same linked purchase, never paid twice."),
     members: z
       .array(z.object({ name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).describe('Lowercase name used in the condition.'), items: z.array(item).min(1) }))
       .min(2)
@@ -102,11 +108,12 @@ export function costOf(name: string, input: unknown): bigint {
 const line = (o: { approveAbove?: number }) => BigInt(Math.max(0, Math.round(o.approveAbove ?? 0))) * 10_000n;
 
 /** "Pay $1,145.00 to skyfare, stayco and ridenow": shown on the in-chat approval. */
-export function approvalReason(name: string, input: unknown): string {
-  const sellers =
+export function approvalReason(name: string, input: unknown, names: Record<string, string> = {}): string {
+  const sellers = (
     name === 'buyTogether'
       ? [...new Set(((input as Input<'buyTogether'>)?.items ?? []).map((i) => i.seller))]
-      : [...new Set(((input as Input<'linkedPurchase'>)?.members ?? []).flatMap((m) => m.items.map((i) => i.seller)))];
+      : [...new Set(((input as Input<'linkedPurchase'>)?.members ?? []).flatMap((m) => m.items.map((i) => i.seller)))]
+  ).map((s) => names[s] ?? s);
   const list = sellers.length > 1 ? `${sellers.slice(0, -1).join(', ')} and ${sellers.at(-1)}` : (sellers[0] ?? 'the sellers');
   return `${name === 'linkedPurchase' ? 'Hold up to' : 'Pay'} ${dollars(costOf(name, input))} to ${list}`;
 }
@@ -115,10 +122,15 @@ export function approvalReason(name: string, input: unknown): string {
  * AI SDK 7: the toolApproval configuration for Accord's tools. Purchases above `approveAbove` cents (default 0: all)
  * ask the person in the chat; looking things up and reviewing work don't.
  */
-export function accordToolApproval(opts: Pick<AccordToolDefinitionOptions, 'approveAbove' | 'alreadyApproved'> = {}) {
+export function accordToolApproval(
+  opts: Pick<AccordToolDefinitionOptions, 'approveAbove' | 'alreadyApproved'> & {
+    /** Sellers' own names for the reason ("Pay $1,145.00 to SkyFare, StayCo and RideNow"). */
+    sellerNames?: () => Promise<Record<string, string>>;
+  } = {},
+) {
   const ask = (name: 'buyTogether' | 'linkedPurchase') => async (input: unknown) =>
     costOf(name, input) > line(opts) && !(await opts.alreadyApproved?.(name, input))
-      ? { type: 'user-approval' as const, reason: approvalReason(name, input) }
+      ? { type: 'user-approval' as const, reason: approvalReason(name, input, (await opts.sellerNames?.()) ?? {}) }
       : ('not-applicable' as const);
   return {
     buyTogether: ask('buyTogether'),

@@ -7,10 +7,11 @@
 // (only accepted work is paid) and a linked purchase (the chosen members paid, the rest called off).
 import assert from 'node:assert/strict';
 import { Accord } from '@getaccord/sdk';
-import { actions, stages, type PurchaseView } from '../src/index.ts';
+import { actions, stages, type LinkedInput, type PurchaseView } from '../src/index.ts';
 
 const accord = new Accord();
 const k = await accord.test.newAgentKey({ name: 'ai-sdk-e2e' });
+const k2 = await accord.test.newAgentKey({ name: 'ai-sdk-e2e-approval', approvalAbove: 100_00 });
 process.env.ACCORD_AGENT_KEY = k.key;
 const ctx = { accord };
 const show = (label: string, v: PurchaseView) =>
@@ -62,19 +63,16 @@ const hired = await actions.reviewWork({ purchaseRef: review.purchaseRef, decisi
 show('accept one', hired);
 assert.equal(hired.paid, '$20.00');
 
-const linked = await last(
-  actions.linkedPurchaseSteps(
-    {
-      condition: 'scout and (marketpulse or quantfeed)',
-      members: [
-        { name: 'scout', items: [{ seller: 'scout', amountUsd: 20, type: 'deliver', note: 'Research brief' }] },
-        { name: 'marketpulse', items: [{ seller: 'marketpulse', amountUsd: 3, note: 'EUR/USD, 24h' }] },
-        { name: 'quantfeed', items: [{ seller: 'quantfeed', amountUsd: 3, note: 'EUR/USD, 24h' }] },
-      ],
-    },
-    ctx,
-  ),
-);
+const linkedInput: LinkedInput = {
+  condition: 'scout and (marketpulse or quantfeed)',
+  purchaseRef: `e2e-linked-${Date.now()}`,
+  members: [
+    { name: 'scout', items: [{ seller: 'scout', amountUsd: 20, type: 'deliver', note: 'Research brief' }] },
+    { name: 'marketpulse', items: [{ seller: 'marketpulse', amountUsd: 3, note: 'EUR/USD, 24h' }] },
+    { name: 'quantfeed', items: [{ seller: 'quantfeed', amountUsd: 3, note: 'EUR/USD, 24h' }] },
+  ],
+};
+const linked = await last(actions.linkedPurchaseSteps(linkedInput, ctx));
 show('linked', linked);
 const settled =
   linked.state === 'review'
@@ -85,5 +83,37 @@ assert.equal(settled.state, 'paid');
 assert.equal(settled.paid, '$23.00');
 const status = await actions.purchaseStatus({ linkId: linked.linkId }, ctx);
 assert.equal(status.state, 'paid');
+// The same linked purchaseRef again (a retried step): the same members, nothing paid again.
+const spentBefore = (await accord.balance(k.key)).weekly.spent;
+const again2 = await last(actions.linkedPurchaseSteps(linkedInput, ctx));
+show('linked again', again2);
+assert.equal(again2.state, 'paid');
+assert.equal((await accord.balance(k.key)).weekly.spent, spentBefore, 'linked paid once');
+
+// Approved items placed over two calls (QA N-2): a key with a $100 approval line. The owner approves (test keys: the
+// owner token from newAgentKey, standing in for the dashboard); the agent first names only part of what was approved,
+// which can't be paid (plan_left); then all of it, which places the rest on the same purchase and pays once.
+process.env.ACCORD_AGENT_KEY = k2.key;
+const both = [
+  { seller: 'skyfare', amountUsd: 120, note: 'SFO to LAX', type: 'reserve' as const },
+  { seller: 'stayco', amountUsd: 30, note: 'Day room', type: 'reserve' as const },
+];
+const ref = `e2e-partial-${Date.now()}`;
+const waiting = await actions.buyTogether({ items: both, purchaseRef: ref }, ctx);
+show('over the line', waiting);
+assert.equal(waiting.state, 'awaiting_approval');
+await accord.test.approve(waiting.purchaseId!, { ownerToken: k2.ownerToken! });
+const part = await actions.buyTogether({ items: both.slice(0, 1), purchaseRef: ref }, ctx);
+show('only part of it', part);
+assert.equal(part.state, 'refused');
+assert.equal(part.code, 'plan_left');
+const whole = await actions.buyTogether({ items: both, purchaseRef: ref }, ctx);
+show('all of it', whole);
+assert.equal(whole.state, 'paid');
+assert.equal(whole.paid, '$150.00');
+assert.equal(whole.purchaseId, waiting.purchaseId);
+const b2 = await accord.balance(k2.key);
+assert.equal(b2.weekly.spent, 150_00, 'paid once');
+assert.equal(b2.weekly.held, 0);
 
 console.log('\nAll live checks passed.');

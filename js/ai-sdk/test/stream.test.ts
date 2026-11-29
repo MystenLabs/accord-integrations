@@ -58,17 +58,17 @@ test('AI SDK 7: a purchase over approveAbove asks in the chat first; approved, i
   const user: UIMessage = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Book my trip' }] };
 
   // Turn 1: the model calls buyTogether; the chat asks the person.
-  const r1 = streamText({ model, tools, toolApproval: accordToolApproval({ approveAbove: 500_00 }), messages: await convertToModelMessages([user], { tools }) });
+  const r1 = streamText({ model, tools, toolApproval: accordToolApproval({ approveAbove: 500_00, accord: f.accord }), messages: await convertToModelMessages([user], { tools }) });
   const a1 = await lastMessage(r1.toUIMessageStream());
   const part = a1.parts.find((p: any) => p.type === 'tool-buyTogether') as any;
   assert.equal(part.state, 'approval-requested');
-  assert.equal(part.approval.requestReason, 'Pay $1,145.00 to skyfare, stayco and ridenow');
+  assert.equal(part.approval.requestReason, 'Pay $1,145.00 to SkyFare, StayCo and RideNow');
   assert.equal(f.calls.filter((c) => c.what === 'hold').length, 0, 'nothing is held before the person approves');
 
   // The person approves (what addToolApprovalResponse does), and the chat sends the messages back.
   part.state = 'approval-responded';
   part.approval = { ...part.approval, approved: true };
-  const r2 = streamText({ model, tools, toolApproval: accordToolApproval({ approveAbove: 500_00 }), messages: await convertToModelMessages([user, a1], { tools }) });
+  const r2 = streamText({ model, tools, toolApproval: accordToolApproval({ approveAbove: 500_00, accord: f.accord }), messages: await convertToModelMessages([user, a1], { tools }) });
   const states: string[] = [];
   const a2 = await lastMessage(r2.toUIMessageStream(), (m) => {
     const p = m.parts.find((x: any) => x.type === 'tool-buyTogether' && x.state === 'output-available') as any;
@@ -87,11 +87,11 @@ test('AI SDK 7: declined in the chat, nothing is held', async () => {
   const tools = accordTools({ accord: f.accord });
   const { model } = scripted();
   const user: UIMessage = { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Book my trip' }] };
-  const a1 = await lastMessage(streamText({ model, tools, toolApproval: accordToolApproval(), messages: await convertToModelMessages([user], { tools }) }).toUIMessageStream());
+  const a1 = await lastMessage(streamText({ model, tools, toolApproval: accordToolApproval({ accord: f.accord }), messages: await convertToModelMessages([user], { tools }) }).toUIMessageStream());
   const part = a1.parts.find((p: any) => p.type === 'tool-buyTogether') as any;
   part.state = 'approval-responded';
   part.approval = { ...part.approval, approved: false, reason: 'Declined by the person in the chat.' };
-  const a2 = await lastMessage(streamText({ model, tools, toolApproval: accordToolApproval(), messages: await convertToModelMessages([user, a1], { tools }) }).toUIMessageStream(), undefined, a1);
+  const a2 = await lastMessage(streamText({ model, tools, toolApproval: accordToolApproval({ accord: f.accord }), messages: await convertToModelMessages([user, a1], { tools }) }).toUIMessageStream(), undefined, a1);
   const p2 = a2.parts.find((x: any) => x.type === 'tool-buyTogether') as any;
   assert.equal(p2?.state ?? 'output-denied', 'output-denied');
   assert.equal(f.calls.filter((c) => c.what === 'hold').length, 0);

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "accord",
+  "homepage": "https://useaccord.ai",
+  "items": [
+    {
+      "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+      "name": "accord-cards",
+      "type": "registry:component",
+      "title": "Accord purchase and approval cards",
+      "description": "PurchaseCard (Holding, Held, Paid, Came back, with the public record) and ApprovalCard (approve in the chat, or Approve in Accord) for Accord's AI SDK tools.",
+      "dependencies": [
+        "@getaccord/ai-sdk@^0.1.0"
+      ],
+      "files": [
+        {
+          "path": "registry/accord/accord-cards.tsx",
+          "type": "registry:component",
+          "target": "components/accord/accord-cards.tsx"
+        }
+      ]
+    }
+  ]
+}

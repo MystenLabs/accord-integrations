@@ -47,14 +47,15 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node scripts/registry.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
     "prepublishOnly": "npm run build",
-    "e2e": "node e2e/live.ts"
+    "e2e": "node e2e/live.ts",
+    "registry": "node scripts/registry.mjs"
   },
   "dependencies": {
-    "@getaccord/sdk": "^0.10.1"
+    "@getaccord/sdk": "^0.10.2"
   },
   "peerDependencies": {
     "ai": ">=6.0.0",
@@ -69,7 +70,7 @@
   "devDependencies": {
     "@ai-sdk/react": "4.0.189",
     "@ai-sdk/workflow": "2.0.116",
-    "@getaccord/sdk": "^0.10.1",
+    "@getaccord/sdk": "^0.10.2",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

@@ -162,6 +162,7 @@ export function fakeAccord(o: FakeOptions = {}) {
           sellerId: '0x1',
           allowed: true,
         },
+        ...[['skyfare', 'SkyFare'], ['ridenow', 'RideNow']].map(([seller, displayName]) => ({ seller, displayName, description: '', offers: [], active: true, demo: true, sellerId: '0x2', allowed: true })),
       ];
     },
     async intent(opts: any) {
@@ -180,10 +181,16 @@ export function fakeAccord(o: FakeOptions = {}) {
     async intentByPurchaseRef(ref: string) {
       return byRef.get(ref);
     },
+    // Like the SDK: a resumed purchase places new holds on the same purchase (not matched against placed ones).
     async resume(id: string) {
       const p = purchases.get(id);
       if (!p) throw new AccordError('not_found', 'no such purchase');
-      return intentFor(p, true);
+      return intentFor(p, false);
+    },
+    async get(id: string) {
+      const p = purchases.get(id);
+      if (!p) throw new AccordError('not_found', 'no such purchase');
+      return stateOf(p);
     },
   };
   return {
