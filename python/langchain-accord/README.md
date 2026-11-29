@@ -18,7 +18,7 @@ npx @getaccord/cli init        # a test key in ./.env, with test money
 pip install langchain-accord   # add langgraph for the LangGraph helpers
 ```
 
-With a dashboard account: `npx @getaccord/cli init --code <pairing code>` (Agents → Connect an agent).
+With a dashboard account: `npx @getaccord/cli@latest init --code <pairing code>` (Agents → Connect an agent).
 
 The tools read the agent key from `ACCORD_AGENT_KEY` or `./.env`. No tool takes it as an argument or returns it.
 
