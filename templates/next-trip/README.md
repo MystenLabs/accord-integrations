@@ -1,0 +1,80 @@
+# Trip booker: Accord + Vercel AI SDK
+
+A chat agent that books a flight, a hotel and a car. All three are paid together in one step, or nobody is. Built with Next.js (App Router), the [Vercel AI SDK](https://ai-sdk.dev) and [`@getaccord/ai-sdk`](../../js/ai-sdk).
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FMystenLabs%2Faccord-integrations%2Ftree%2Fmain%2Ftemplates%2Fnext-trip&env=ACCORD_AGENT_KEY&envDescription=Your%20Accord%20agent%20key%20(test%20mode).%20Get%20one%20with%3A%20npx%20%40getaccord%2Fcli%20init%20--owner%20%3Cyour%20account%3E&envLink=https%3A%2F%2Fuseaccord.ai%2Fdocs%2Fvercel-ai-sdk%23get-a-test-key&project-name=accord-trip-booker&repository-name=accord-trip-booker)
+
+- **Chat** (`/`): the agent holds all three, then pays them in one step. Over $500 it asks you in the chat first. If one seller declines, every hold comes back and nobody is paid.
+- **Durable** (`/durable`): the same agent as a [`WorkflowAgent`](https://ai-sdk.dev/docs/agents/workflow-agent). It keeps going through restarts and deploys, and never pays twice. If a trip needs your approval in Accord, the workflow waits for you without using compute.
+- Every purchase gets a public record anyone can check.
+
+Everything runs in Accord's test mode, with test money.
+
+## Run it in 5 minutes
+
+You need Node 22.12 or newer and an Accord test account ([app.test.useaccord.ai](https://app.test.useaccord.ai), sign in with Google).
+
+```bash
+npx create-next-app@latest my-trip-booker --example https://github.com/MystenLabs/accord-integrations/tree/main/templates/next-trip
+```
+
+```bash
+cd my-trip-booker
+```
+
+```bash
+npx @getaccord/cli init --owner <your account, like alice@acc> --name vercel-template
+```
+
+That makes an agent key on your machine, writes it to `.env` as `ACCORD_AGENT_KEY`, and asks to add it to your test dashboard. Open [app.test.useaccord.ai](https://app.test.useaccord.ai) and add the key. Then:
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000 and click **Book my NYC trip**.
+
+No model key? The app uses a scripted demo model, so you can try Accord right away. For a real model, set `AI_GATEWAY_API_KEY` (or run `vercel env pull` in a linked project). Accord is real either way: test money, real limits, real records.
+
+## Deploy
+
+Click **Deploy** above. Vercel asks for one thing: `ACCORD_AGENT_KEY`. Mark it **Sensitive**. On Vercel the AI Gateway signs in by itself, so no model key is needed.
+
+- Use one agent key per environment, and keep preview deployments' limits tight.
+- Never put the owner token (`own_…`) in the deployment: an agent holding it could approve its own spending. The app refuses to start its tools if `ACCORD_OWNER_TOKEN` is set.
+- Accord needs the Node runtime (the routes set `runtime = 'nodejs'`); not Edge.
+
+## What to try
+
+| Try | What happens |
+| --- | --- |
+| **Book my NYC trip** | The chat asks you first ($1,145 is over $500). Approve: Holding → Paid, three sellers in one step, with a public record. |
+| Turn on **RideNow declines**, then book | RideNow says no: every hold comes back, nobody is paid. |
+| Book a second trip on the same key | Refused by the key's $2,000 weekly budget. Nothing is paid; the agent says why. |
+| Book on a key whose approval line is below $1,145 | **Approve in Accord**: the owner approves in the dashboard, then **I've approved it**. The chat doesn't ask again. |
+| **Durable**, book, approve in Accord | The workflow waits, checks again every 15 seconds (`APPROVAL_CHECK_SECONDS`), and pays once you approve. |
+| **Durable**, with `ACCORD_DEMO_CRASH_ONCE=1` | The server stops right after the money is held, before anyone is paid. Run `npm run dev` again: the workflow picks up where it stopped, and the trip is paid once. |
+
+## How it fits together
+
+| File | |
+| --- | --- |
+| `app/api/chat/route.ts` | Flow A: `streamText` with `accordTools()` and `accordToolApproval()`. |
+| `components/chat.tsx` | `useChat`, `PurchaseCard` for purchases, approvals in the chat. |
+| `workflows/procure.ts` | Flow C: the `WorkflowAgent`. `buyTogether` runs at workflow level so it can `sleep()` while waiting for approval. |
+| `workflows/steps.ts` | Each Accord call as a `'use step'` function. The tool call's ID is the purchase's `purchaseRef`, the same on every retry, so a retried step gets the same purchase back. |
+| `instrumentation.ts` | Starts the workflow runtime when the server starts, so a run a stopped server left mid-way carries on. |
+| `lib/scripted-model.ts` | The demo model used when there's no AI Gateway key. |
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `ACCORD_AGENT_KEY` | required | Server only. |
+| `AI_GATEWAY_API_KEY` | | A real model locally. On Vercel it isn't needed. |
+| `MODEL` | `anthropic/claude-sonnet-5.5` | Any AI Gateway model, or `scripted`. |
+| `APPROVE_ABOVE_CENTS` | `50000` | Chat purchases above this ask in the chat. |
+| `APPROVAL_CHECK_SECONDS` | `15` | How often a durable purchase waiting for approval is checked. |
+| `APPROVAL_MAX_CHECKS` | `480` | How many times (2 hours at 15 seconds). |
+
+Apache-2.0.

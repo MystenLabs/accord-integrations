@@ -1,0 +1,38 @@
+{
+  "name": "accord-next-trip",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A chat trip booker on Accord and the Vercel AI SDK: a flight, a hotel and a car, all paid in one step or nobody is.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@ai-sdk/provider-utils": "^5.0.85",
+    "@ai-sdk/react": "^4.0.189",
+    "@ai-sdk/workflow": "^2.0.116",
+    "@getaccord/ai-sdk": "^0.1.0",
+    "@getaccord/sdk": "^0.10.1",
+    "ai": "^7.0.184",
+    "next": "^16.4.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "workflow": "^5.8.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.0"
+  }
+}
