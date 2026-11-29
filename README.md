@@ -11,8 +11,9 @@ MCP server, `@getaccord/mcp`) and framework helpers.
 Every package reads the agent key from `ACCORD_AGENT_KEY` or `./.env` (`npx @getaccord/cli init`) and never takes or
 returns it. Limits are enforced by Accord when money moves.
 
-Both packages need the Accord SDK release after 0.10.1 (`getaccord` / `@getaccord/sdk` with `purchase_ref` on linked
-purchases, `resume_link`, `user_agent`) and `@getaccord/mcp` with its `./tools` export.
+The LangChain packages need Accord 0.10.2 or later (`getaccord`, `@getaccord/sdk`, `@getaccord/mcp`, published
+2026-11-28): `purchase_ref` on linked purchases, `resume_link`, `user_agent`, `@getaccord/mcp/tools`, and seller text
+that can't escape its marking.
 
 [docs/mcp-recipe.md](docs/mcp-recipe.md) is a draft for the site: Accord's MCP server in LangChain.
 
