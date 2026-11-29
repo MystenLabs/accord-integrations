@@ -2,7 +2,7 @@
 
 A chat agent that books a flight, a hotel and a car. All three are paid together in one step, or nobody is. Built with Next.js (App Router), the [Vercel AI SDK](https://ai-sdk.dev) and [`@getaccord/ai-sdk`](../../js/ai-sdk).
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FMystenLabs%2Faccord-integrations%2Ftree%2Fmain%2Ftemplates%2Fnext-trip&env=ACCORD_AGENT_KEY&envDescription=Your%20Accord%20agent%20key%20(test%20mode).%20Get%20one%20with%3A%20npx%20%40getaccord%2Fcli%20init%20--owner%20%3Cyour%20account%3E&envLink=https%3A%2F%2Fuseaccord.ai%2Fdocs%2Fvercel-ai-sdk%23get-a-test-key&project-name=accord-trip-booker&repository-name=accord-trip-booker)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FMystenLabs%2Faccord-integrations%2Ftree%2Fmain%2Ftemplates%2Fnext-trip&env=ACCORD_AGENT_KEY&envDescription=Your%20Accord%20agent%20key%20(test%20mode).%20In%20the%20Accord%20dashboard%20open%20Agents%2C%20Connect%20an%20agent%2C%20then%20run%3A%20npx%20%40getaccord%2Fcli%20init%20--code%20%3Cyour%20code%3E&envLink=https%3A%2F%2Fuseaccord.ai%2Fdocs%2Fvercel-ai-sdk%23get-a-test-key&project-name=accord-trip-booker&repository-name=accord-trip-booker)
 
 - **Chat** (`/`): the agent holds all three, then pays them in one step. Over $500 it asks you in the chat first. If one seller declines, every hold comes back and nobody is paid.
 - **Durable** (`/durable`): the same agent as a [`WorkflowAgent`](https://ai-sdk.dev/docs/agents/workflow-agent). It keeps going through restarts and deploys, and never pays twice. If a trip needs your approval in Accord, the workflow waits for you without using compute.
@@ -23,10 +23,10 @@ cd my-trip-booker
 ```
 
 ```bash
-npx @getaccord/cli init --owner <your account, like alice@acc> --name vercel-template
+npx @getaccord/cli init --code K7RM-Q2XP --name vercel-template
 ```
 
-That makes an agent key on your machine, writes it to `.env` as `ACCORD_AGENT_KEY`, and asks to add it to your test dashboard. Open [app.test.useaccord.ai](https://app.test.useaccord.ai) and add the key. Then:
+Use your own pairing code: in [app.test.useaccord.ai](https://app.test.useaccord.ai), open **Agents → Connect an agent** (a code works once, for 15 minutes or 24 hours). That makes an agent key on your machine, writes it to `.env` as `ACCORD_AGENT_KEY`, and connects it to your account; set its limits there. (`init --owner <account>` works only if your account has turned on requests without a pairing code in Settings.) Then:
 
 ```bash
 npm run dev
