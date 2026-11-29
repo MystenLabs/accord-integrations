@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "node --import ./test/alias.mjs --test test/*.test.ts"
   },
   "engines": {
     "node": ">=22.12"
