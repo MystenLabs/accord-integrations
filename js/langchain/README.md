@@ -11,6 +11,8 @@ npx @getaccord/cli init                                   # a test key in ./.env
 npm i @getaccord/langchain @langchain/core zod            # add @langchain/langgraph for the LangGraph helpers
 ```
 
+With a dashboard account: `npx @getaccord/cli init --code <pairing code>` (Agents → Connect an agent).
+
 ```ts
 import { createAgent, humanInTheLoopMiddleware } from 'langchain';
 import { MemorySaver } from '@langchain/langgraph';
