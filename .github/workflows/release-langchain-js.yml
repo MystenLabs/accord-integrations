@@ -1,4 +1,5 @@
-# Publishes @getaccord/langchain to npm with trusted publishing (OIDC) and provenance: no npm token is stored anywhere.
+# Publishes @getaccord/langchain to npm with trusted publishing (OIDC): no npm token is stored anywhere. npm adds
+# provenance by itself once this repository is public.
 #
 # To release: set the version in js/langchain/package.json and VERSION in js/langchain/src/index.ts, commit, then
 # push a tag with the same version:
@@ -51,6 +52,6 @@ jobs:
           if npm view "@getaccord/langchain@$v" version >/dev/null 2>&1; then
             echo "@getaccord/langchain@$v is already on npm, skipping"
           else
-            npm publish --access public --provenance
+            npm publish --access public # trusted publishing adds provenance itself (public repositories only)
             echo "::notice title=Published @getaccord/langchain@$v::Live on npm."
           fi
