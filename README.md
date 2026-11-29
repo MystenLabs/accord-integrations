@@ -1,7 +1,7 @@
 # Accord integrations
 
-Accord for agent frameworks. Each package offers Accord's tools (the same names, arguments and answers as Accord's
-MCP server, `@getaccord/mcp`) and framework helpers.
+Accord for agent frameworks. Each package offers Accord's tools and framework helpers. The LangChain packages use the
+same names, arguments and answers as Accord's MCP server, `@getaccord/mcp`; the AI SDK package names its tools for the AI SDK.
 
 | Package | Framework | Folder |
 |---|---|---|

@@ -116,7 +116,7 @@ async function buyTogether(input: BuyTogetherInput, { toolCallId }: { toolCallId
 }
 ```
 
-The full version, with live stages in the chat, is in the template (`templates/next-trip`).
+The full version, with live stages in the chat, is in the [Next.js template](https://github.com/MystenLabs/accord-integrations/tree/main/templates/next-trip).
 
 ## The agent key
 
