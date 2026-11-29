@@ -43,7 +43,8 @@ No model key? The app uses a scripted demo model, so you can try Accord right aw
 - **Test mode** (test money): the app runs open and says so at the top of every page. Set `ACCESS_PASSWORD` to lock it.
 - **Live** (real money, `ACCORD_NETWORK=mainnet` or Accord Live's address): nothing that touches Accord runs until `ACCESS_PASSWORD` is set (12 characters or more): no spending, and no reading the key's limits, purchases or sellers. Every API route answers 503 except the page's health check (`/api/status`). Visitors see "This app isn't set up yet" and the reason is in your server log. `npm test` checks every route. Then visitors unlock it once per browser (for 30 days).
 - Also set `ACCESS_SECRET` (`openssl rand -hex 32`): it signs the unlock cookie, so a copied cookie can't be used to guess the password. Without it the key is derived from the password (slowly, with scrypt). Changing either one signs everyone out.
-- Wrong passwords are limited per visitor and overall, per server instance. For a public deployment add a [Vercel Firewall](https://vercel.com/docs/vercel-firewall) rate limit on `/api/unlock` as well.
+- Wrong passwords are limited per visitor (10) and overall (100) every 15 minutes, per server instance. For a public deployment add a [Vercel Firewall](https://vercel.com/docs/vercel-firewall) rate limit on `/api/unlock` as well.
+- The trade-off of the overall limit: someone who keeps guessing can stop new browsers from unlocking for 15 minutes at a time (browsers already unlocked keep working). It fails closed on purpose. If that happens, Vercel Firewall or Deployment Protection in front keeps them out.
 - Also turn on [Vercel Deployment Protection](https://vercel.com/docs/deployment-protection) for previews and production if you can.
 
 ### Using it on Live

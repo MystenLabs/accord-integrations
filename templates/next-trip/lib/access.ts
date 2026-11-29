@@ -21,7 +21,9 @@ export const ACCESS_TTL_SECONDS = 30 * 24 * 3600;
 export function serviceMode(): 'live' | 'test' {
   if ((process.env.ACCORD_NETWORK ?? '').trim().toLowerCase() === 'mainnet') return 'live';
   try {
-    return new URL(new Accord().url).hostname.toLowerCase() === new URL(MAINNET_URL).hostname ? 'live' : 'test';
+    // Case, port and a trailing dot ("api.useaccord.ai.") don't change the host.
+    const host = (u: string) => new URL(u).hostname.toLowerCase().replace(/\.+$/, '');
+    return host(new Accord().url) === host(MAINNET_URL) ? 'live' : 'test';
   } catch {
     return 'live'; // Can't tell: treat as Live (fail closed).
   }
@@ -41,12 +43,12 @@ export function misconfigured(): string | undefined {
 /** What a visitor sees when the app isn't set up: no configuration details. */
 export const NOT_SET_UP = "This app isn't set up yet. Its owner needs to finish setting it up before it can be used.";
 
-let logged = false;
-/** Says once in the server log why the app refuses to spend. */
+/** Says once per server process (across Next's bundles, which each load this file) why the app refuses to spend. */
 export function logProblem() {
   const p = misconfigured();
-  if (p && !logged) {
-    logged = true;
+  const g = globalThis as { __accordSetupLogged?: boolean };
+  if (p && !g.__accordSetupLogged) {
+    g.__accordSetupLogged = true;
     console.error(`[accord] ${p}`);
   }
   return p;

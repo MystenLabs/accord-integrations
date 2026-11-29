@@ -7,13 +7,16 @@ import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const API = fileURLToPath(new URL('../app/api', import.meta.url));
-const HEALTH = 'status';
+const APP = fileURLToPath(new URL('../app', import.meta.url));
+const HEALTH = '/api/status';
+const ROUTE = /^route\.(ts|tsx|js|jsx|mjs)$/;
 
+/** Every route handler file under app/ (any folder, any extension Next accepts), except the generated workflow ones. */
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
-    return statSync(p).isDirectory() ? routeFiles(p) : name === 'route.ts' ? [p] : [];
+    if (statSync(p).isDirectory()) return name === '.well-known' ? [] : routeFiles(p);
+    return ROUTE.test(name) ? [p] : [];
   });
 }
 
@@ -21,7 +24,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 async function callEach(file: string) {
   const mod = (await import(file)) as Record<string, unknown>;
-  const path = '/api/' + relative(API, file).replace(/\/?route\.ts$/, '').replaceAll('[runId]', 'wrun_test');
+  const path = '/' + relative(APP, file).replace(/\/?route\.\w+$/, '').replace(/\([^)]*\)\//g, '').replaceAll('[runId]', 'wrun_test');
   const out: { method: string; status: number; body: string }[] = [];
   for (const method of METHODS) {
     const handler = mod[method];
@@ -42,11 +45,12 @@ for (const setup of [
   { name: 'a short password', env: { ACCORD_NETWORK: 'mainnet', ACCESS_PASSWORD: 'short' } },
   { name: 'spaces only', env: { ACCORD_NETWORK: 'mainnet', ACCESS_PASSWORD: '      ' } },
   { name: "Live's host spelled differently", env: { ACCORD_URL: 'https://API.useaccord.ai:443' } },
+  { name: "Live's host with a trailing dot", env: { ACCORD_URL: 'https://api.useaccord.ai./' } },
 ]) {
   test(`Live with ${setup.name}: every route touching Accord answers 503; only the health check answers`, async () => {
     for (const k of ['ACCORD_NETWORK', 'ACCORD_URL', 'ACCESS_PASSWORD', 'ACCESS_SECRET']) delete process.env[k];
     Object.assign(process.env, setup.env, { ACCORD_AGENT_KEY: 'suiprivkey1qnotarealkeyfortests' });
-    const files = routeFiles(API);
+    const files = routeFiles(APP);
     assert.ok(files.length >= 7, 'found the routes');
     let checked = 0;
     for (const file of files) {
@@ -54,7 +58,7 @@ for (const setup of [
       assert.ok(out.length > 0, `${path} exports a handler`);
       for (const r of out) {
         checked++;
-        if (path === `/api/${HEALTH}`) {
+        if (path === HEALTH) {
           assert.equal(r.status, 200, `${r.method} ${path}`);
           assert.match(r.body, /isn't set up yet/);
           assert.doesNotMatch(r.body, /ACCESS_PASSWORD|real money/, 'no configuration details for visitors');
