@@ -95,34 +95,41 @@ export function passwordMatches(given: unknown): boolean {
 }
 
 // --- Attempt limits (per server instance; add Vercel Firewall rate limits for more) ---
+// Each visitor is throttled on their own, over a sliding window, so one attacker slows only themselves. A short global
+// burst limit stops a flood from many addresses at once; it clears within seconds, so it can't lock everyone out.
 
-const WINDOW_MS = 15 * 60_000;
+const CLIENT_WINDOW_MS = 15 * 60_000;
 const PER_CLIENT = 10;
-const OVERALL = 100;
-const failures = new Map<string, { n: number; since: number }>();
-let overall = { n: 0, since: Date.now() };
+const BURST_WINDOW_MS = 10_000;
+const BURST = 30;
+const failures = new Map<string, number[]>();
+let burst: number[] = [];
 
-/** The visitor's address as the platform reports it (Vercel sets x-forwarded-for). */
+/**
+ * The visitor's address: the first hop of x-forwarded-for, which Vercel sets (and overwrites, so a visitor can't choose
+ * it); else x-real-ip; else one shared "unknown" bucket.
+ */
 export function clientOf(req: Request): string {
-  return req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown';
+  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip')?.trim() || 'unknown';
 }
 
-/** Seconds to wait before trying again, or 0. */
+const recent = (times: number[], windowMs: number, now: number) => times.filter((t) => now - t < windowMs);
+
+/** Seconds this visitor waits before trying again, or 0. */
 export function tooManyAttempts(client: string, now = Date.now()): number {
-  if (now - overall.since > WINDOW_MS) overall = { n: 0, since: now };
-  const f = failures.get(client);
-  if (f && now - f.since > WINDOW_MS) failures.delete(client);
-  const mine = failures.get(client);
-  const wait = (since: number) => Math.ceil((since + WINDOW_MS - now) / 1000);
-  if (mine && mine.n >= PER_CLIENT) return wait(mine.since);
-  if (overall.n >= OVERALL) return wait(overall.since);
+  burst = recent(burst, BURST_WINDOW_MS, now);
+  const mine = recent(failures.get(client) ?? [], CLIENT_WINDOW_MS, now);
+  if (mine.length) failures.set(client, mine);
+  else failures.delete(client);
+  // Sliding windows: wait until the oldest counted failure leaves the window.
+  if (mine.length >= PER_CLIENT) return Math.ceil((mine[mine.length - PER_CLIENT] + CLIENT_WINDOW_MS - now) / 1000);
+  if (burst.length >= BURST) return Math.ceil((burst[burst.length - BURST] + BURST_WINDOW_MS - now) / 1000);
   return 0;
 }
 
 export function recordFailure(client: string, now = Date.now()) {
-  const f = failures.get(client);
-  failures.set(client, f && now - f.since <= WINDOW_MS ? { n: f.n + 1, since: f.since } : { n: 1, since: now });
-  overall.n++;
+  failures.set(client, [...recent(failures.get(client) ?? [], CLIENT_WINDOW_MS, now), now].slice(-PER_CLIENT));
+  burst = [...recent(burst, BURST_WINDOW_MS, now), now].slice(-BURST);
   if (failures.size > 10_000) failures.clear(); // Bounded memory.
 }
 

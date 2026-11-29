@@ -1,5 +1,6 @@
 // Unlocks this browser with the app's ACCESS_PASSWORD: an httpOnly cookie that expires after 30 days, on the server
-// too. Wrong guesses are limited per visitor and overall (per server instance; Vercel Firewall can add more).
+// too. Wrong guesses are limited per visitor (sliding 15 minutes), plus a short global burst limit; per server instance
+// (Vercel Firewall can add more).
 import { ACCESS_COOKIE, ACCESS_TTL_SECONDS, clientOf, cookieValue, guardOn, logProblem, NOT_SET_UP, passwordMatches, recordFailure, tooManyAttempts } from '@/lib/access';
 
 export const runtime = 'nodejs';
@@ -11,7 +12,7 @@ export async function POST(req: Request) {
   const wait = tooManyAttempts(client);
   if (wait) {
     return Response.json(
-      { error: 'too_many_attempts', message: `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minutes.` },
+      { error: 'too_many_attempts', message: wait >= 60 ? `Too many wrong passwords. Try again in ${Math.ceil(wait / 60)} minutes.` : `Too many attempts right now. Try again in ${wait} seconds.` },
       { status: 429, headers: { 'retry-after': String(wait) } },
     );
   }

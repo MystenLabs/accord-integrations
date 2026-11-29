@@ -35,16 +35,41 @@ test('the password must match exactly', () => {
   assert.ok(!a.passwordMatches(42));
 });
 
-test('wrong guesses are limited per visitor and overall, per window', () => {
+test('wrong guesses are limited per visitor, over a sliding window', () => {
+  const t0 = Date.now();
   for (let i = 0; i < 10; i++) {
-    assert.equal(a.tooManyAttempts('1.2.3.4'), 0);
-    a.recordFailure('1.2.3.4');
+    assert.equal(a.tooManyAttempts('10.0.0.1', t0 + i * 60_000), 0);
+    a.recordFailure('10.0.0.1', t0 + i * 60_000);
   }
-  assert.ok(a.tooManyAttempts('1.2.3.4') > 0);
-  assert.equal(a.tooManyAttempts('5.6.7.8'), 0);
-  for (let i = 0; i < 90; i++) a.recordFailure(`9.9.9.${i}`);
-  assert.ok(a.tooManyAttempts('5.6.7.8') > 0);
-  assert.equal(a.tooManyAttempts('5.6.7.8', Date.now() + 16 * 60_000), 0);
+  // The 10th failure was at t0+9m; the first leaves the window at t0+15m, and only then may they try again.
+  assert.ok(a.tooManyAttempts('10.0.0.1', t0 + 14 * 60_000) > 0);
+  assert.equal(a.tooManyAttempts('10.0.0.1', t0 + 15 * 60_000 + 1), 0);
+});
+
+test('one visitor at their limit, or guessing a lot, never locks out another', () => {
+  const t0 = Date.now() + 3_600_000;
+  // Visitor A keeps trying far past its limit, spread out so the burst limit isn't the reason (the route refuses
+  // A's extra tries before checking or counting them).
+  for (let i = 0; i < 500; i++) {
+    const now = t0 + i * 1_000;
+    if (a.tooManyAttempts('203.0.113.7', now) === 0) a.recordFailure('203.0.113.7', now);
+  }
+  assert.ok(a.tooManyAttempts('203.0.113.7', t0 + 500_000) > 0, 'A is throttled');
+  assert.equal(a.tooManyAttempts('198.51.100.9', t0 + 500_000), 0, 'B can still unlock');
+});
+
+test('a burst from many addresses pauses guessing for seconds only', () => {
+  const t0 = Date.now() + 7_200_000;
+  for (let i = 0; i < 30; i++) a.recordFailure(`192.0.2.${i}`, t0 + i * 10);
+  const wait = a.tooManyAttempts('198.51.100.20', t0 + 400);
+  assert.ok(wait > 0 && wait <= 10, `burst wait ${wait}s`);
+  assert.equal(a.tooManyAttempts('198.51.100.20', t0 + 10_500), 0, 'clears within seconds');
+});
+
+test('the visitor is the first x-forwarded-for hop (set by Vercel), else x-real-ip', () => {
+  assert.equal(a.clientOf(new Request('http://x', { headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'x-real-ip': '10.9.9.9' } })), '203.0.113.7');
+  assert.equal(a.clientOf(new Request('http://x', { headers: { 'x-real-ip': '10.9.9.9' } })), '10.9.9.9');
+  assert.equal(a.clientOf(new Request('http://x')), 'unknown');
 });
 
 test('Live is recognised by the network or by its host however written, and needs a real password', () => {
